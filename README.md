@@ -27,7 +27,7 @@ Build the package on this machine, or download the latest `.deb` from [Releases]
 
 ```sh
 ./packaging/build-deb.sh
-sudo apt install ./dist/clio_0.1.0_amd64.deb
+sudo apt install ./dist/clio_0.1.1_amd64.deb
 clio start
 clio autostart on
 ```
