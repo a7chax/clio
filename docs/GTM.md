@@ -23,14 +23,14 @@ It is not CopyQ, GPaste, or Pano. Those offer search, many entries, scripting, o
 
 1. A real screenshot of the open tray menu, and ideally a 10–15 second GIF: copy text, open tray, click item, paste.
 2. A README that opens with the product problem, not the stack. Already present.
-3. A working install path for the audience you address: `.deb` now, Flatpak before posting to Flathub-oriented spaces.
+3. A working install path for the audience you address: `.deb` and a sideloadable Flatpak bundle now. Flathub is blocked while the app is tray-only.
 4. A tagged release with the `.deb` attached. Present: `v0.1.1`.
 5. An honest limitations section: no search, no thumbnails, XWayland dependency, ten items, plaintext.
 
 ## Channels and order
 
 1. **GitHub release** — publish the release notes and asset. Done for `v0.1.1`.
-2. **Flathub** — submit the manifest; this is the main discovery path for GNOME users. Do this before a broad launch.
+2. **Flatpak bundle** — distribute the sideload bundle. Flathub rejects tray-only applications, so it is not available until clio has a real window and development history.
 3. **r/gnome** — closest audience. Read the subreddit rules; use a project/showcase post with the GIF.
 4. **r/linux** — larger, stricter about self-promotion. Post as a project, not an ad.
 5. **r/rust** — implementation angle; explain the XWayland and `ksni` choices.
@@ -43,7 +43,7 @@ It is not CopyQ, GPaste, or Pano. Those offer search, many entries, scripting, o
 
 ## Launch sequence
 
-1. Finish Flatpak and confirm it starts on a clean profile.
+1. Confirm the Flatpak bundle starts on a clean profile.
 2. Add screenshot/GIF to the README and GitHub social preview.
 3. Publish the release and update the repo About section.
 4. Post to r/gnome and Mastodon on the same day.

@@ -10,7 +10,7 @@ clio is a local clipboard history for GNOME. The list is the AppIndicator tray m
 - Storage: SQLite (bundled rusqlite), text inline, PNG blobs on disk
 - Capture: `arboard` through XWayland with a 350 ms poll on this machine, because GNOME 50.1 exposes no data-control protocol
 - Tray: `tray-icon` with the pure-Rust `ksni` backend; no GTK
-- Distribution: `.deb` for amd64, no-sudo `install.sh`, Flatpak manifest built locally; not on Flathub yet
+- Distribution: `.deb` for amd64, no-sudo `install.sh`, sideloadable Flatpak bundle; not on Flathub
 - License: MIT
 - Version: 0.1.2
 
@@ -44,7 +44,7 @@ Allowed claims:
 - Pin, pause, clear, autostart, settings, quit
 - Local SQLite history, no cloud, no telemetry, MIT license
 - About 9 MB binary and roughly 9 MB idle memory
-- Debian package, user installer, and Flatpak manifest available
+- Debian package, user installer, and sideloadable Flatpak bundle available
 
 Forbidden or unsupported claims:
 
