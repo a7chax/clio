@@ -34,6 +34,22 @@ clio autostart on
 
 The tray icon appears when the `ubuntu-appindicators` GNOME extension is enabled.
 
+### Flatpak bundle (sideload)
+
+Download `clio_0.1.2.flatpak` from the release, install the runtime once, then install the bundle:
+
+```sh
+flatpak install --user flathub org.freedesktop.Platform//26.08
+flatpak install --user ./clio_0.1.2.flatpak
+flatpak run io.github.a7chax.clio
+```
+
+The bundle is not from Flathub, so updates are manual. Build it yourself with:
+
+```sh
+./packaging/build-flatpak-bundle.sh
+```
+
 ### Flatpak (local build)
 
 The manifest is in the repository; it is not on Flathub yet. Requires `flatpak-builder`, the `org.freedesktop.Sdk//26.08` runtime, and the Rust SDK extension:
