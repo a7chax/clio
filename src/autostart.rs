@@ -5,6 +5,11 @@ pub fn is_enabled(path: &Path) -> bool {
 }
 
 pub fn set_enabled(path: &Path, exe: &Path, enabled: bool) -> std::io::Result<()> {
+    if std::env::var_os("FLATPAK_ID").is_some() {
+        return Err(std::io::Error::other(
+            "autostart is managed by the desktop inside Flatpak; add \"flatpak run io.github.a7chax.clio\" to Startup Applications",
+        ));
+    }
     if !enabled {
         match std::fs::remove_file(path) {
             Ok(()) => return Ok(()),

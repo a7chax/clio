@@ -27,12 +27,24 @@ Build the package on this machine, or download the latest `.deb` from [Releases]
 
 ```sh
 ./packaging/build-deb.sh
-sudo apt install ./dist/clio_0.1.1_amd64.deb
+sudo apt install ./dist/clio_0.1.2_amd64.deb
 clio start
 clio autostart on
 ```
 
 The tray icon appears when the `ubuntu-appindicators` GNOME extension is enabled.
+
+### Flatpak (local build)
+
+The manifest is in the repository; it is not on Flathub yet. Requires `flatpak-builder`, the `org.freedesktop.Sdk//26.08` runtime, and the Rust SDK extension:
+
+```sh
+flatpak-builder --user --install --force-clean build-dir \
+  flatpak/io.github.a7chax.clio.json
+flatpak run io.github.a7chax.clio
+```
+
+Inside the sandbox the tray's **Launch at startup** action is disabled because it cannot write the host autostart directory. Add `flatpak run io.github.a7chax.clio` to your desktop's Startup Applications instead. See [`flatpak/README.md`](flatpak/README.md).
 
 ### Install for one user (no sudo)
 

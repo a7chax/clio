@@ -3,3 +3,5 @@
 *.log
 
 /dist
+/build-dir
+/repo

@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.a7chax.clio</id>
+  <name>clio</name>
+  <summary>Clipboard history in the GNOME tray</summary>
+  <developer id="io.github.a7chax">
+    <name>a7chax</name>
+  </developer>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <description>
+    <p>
+      clio keeps the ten most recent things you copied in the GNOME tray.
+      Text and screenshots appear in the menu, newest first, and clicking one
+      puts it back on the clipboard.
+    </p>
+    <p>
+      History is a local SQLite database. There is no cloud sync, no account,
+      and no telemetry.
+    </p>
+    <ul>
+      <li>Last ten text items and images in the tray menu</li>
+      <li>Pin items so cleanup keeps them</li>
+      <li>Pause capture before copying a password</li>
+      <li>Launch at startup, clear history, and quit from the same menu</li>
+    </ul>
+    <p>
+      The native tray menu does not support search or thumbnails. Capture on
+      GNOME Wayland uses the XWayland clipboard bridge because the
+      data-control protocol is unavailable.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.a7chax.clio.desktop</launchable>
+  <url type="homepage">https://github.com/a7chax/clio</url>
+  <url type="bugtracker">https://github.com/a7chax/clio/issues</url>
+  <url type="vcs-browser">https://github.com/a7chax/clio</url>
+  <categories>
+    <category>Utility</category>
+  </categories>
+  <keywords>
+    <keyword>clipboard</keyword>
+    <keyword>history</keyword>
+    <keyword>copy</keyword>
+    <keyword>paste</keyword>
+  </keywords>
+  <releases>
+    <release version="0.1.2" date="2026-12-12"/>
+  </releases>
+  <content_rating type="oars-1.1"/>
+</component>
