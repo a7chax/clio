@@ -19,14 +19,17 @@ mkdir -p \
     "$STAGE/usr/bin" \
     "$STAGE/usr/share/applications" \
     "$STAGE/usr/share/icons/hicolor/scalable/apps" \
-    "$STAGE/usr/share/icons/hicolor/256x256/apps" \
     "$STAGE/usr/lib/systemd/user" \
     "$STAGE/usr/share/doc/$PKG"
 
 install -m755 target/release/clio "$STAGE/usr/bin/clio"
 install -m644 packaging/clio.desktop "$STAGE/usr/share/applications/clio.desktop"
 install -m644 assets/clio.svg "$STAGE/usr/share/icons/hicolor/scalable/apps/clio.svg"
-install -m644 assets/clio.png "$STAGE/usr/share/icons/hicolor/256x256/apps/clio.png"
+for size in 16 24 32 48 64 128 256 512; do
+    mkdir -p "$STAGE/usr/share/icons/hicolor/${size}x${size}/apps"
+    install -m644 "assets/icons/$size.png" \
+        "$STAGE/usr/share/icons/hicolor/${size}x${size}/apps/clio.png"
+done
 install -m644 packaging/clio.service "$STAGE/usr/lib/systemd/user/clio.service"
 install -m644 README.md LICENSE "$STAGE/usr/share/doc/$PKG/"
 install -m644 docs/designs/clio-implementation-notes.md "$STAGE/usr/share/doc/$PKG/"

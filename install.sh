@@ -22,7 +22,7 @@ Options:
 Files installed:
   PREFIX/bin/clio
   PREFIX/share/applications/clio.desktop
-  PREFIX/share/icons/hicolor/{scalable,256x256}/apps/clio.*
+  PREFIX/share/icons/hicolor/{scalable,16x16..512x512}/apps/clio.*
   ~/.config/systemd/user/clio.service
 EOF
 }
@@ -69,8 +69,13 @@ echo "Installing $BIN"
 install -Dm755 target/release/clio "$BIN"
 
 install -Dm644 assets/clio.svg "$PREFIX/share/icons/hicolor/scalable/apps/clio.svg"
-install -Dm644 assets/clio.png "$PREFIX/share/icons/hicolor/256x256/apps/clio.png"
-install -Dm644 packaging/clio.desktop "$PREFIX/share/applications/clio.desktop"
+for size in 16 24 32 48 64 128 256 512; do
+    install -Dm644 "assets/icons/$size.png" \
+        "$PREFIX/share/icons/hicolor/${size}x${size}/apps/clio.png"
+done
+mkdir -p "$PREFIX/share/applications"
+sed "s|^Exec=.*|Exec=$BIN start|" packaging/clio.desktop \
+    > "$PREFIX/share/applications/clio.desktop"
 
 UNIT_DIR="$HOME/.config/systemd/user"
 mkdir -p "$UNIT_DIR"

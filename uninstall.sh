@@ -54,7 +54,9 @@ fi
 rm -f "$BIN"
 rm -f "$PREFIX/share/applications/clio.desktop"
 rm -f "$PREFIX/share/icons/hicolor/scalable/apps/clio.svg"
-rm -f "$PREFIX/share/icons/hicolor/256x256/apps/clio.png"
+for size in 16 24 32 48 64 128 256 512; do
+    rm -f "$PREFIX/share/icons/hicolor/${size}x${size}/apps/clio.png"
+done
 rm -f "$HOME/.config/systemd/user/clio.service"
 rm -f "$HOME/.config/autostart/clio.desktop"
 
