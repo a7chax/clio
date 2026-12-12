@@ -59,6 +59,13 @@ uv run flatpak-cargo-generator.py Cargo.lock -o flatpak/cargo-sources.json
 
 The manifest embeds that list inline. Regenerate both after changing dependencies.
 
+## Flathub submission status: blocked
+
+Do not submit this app yet. Flathub does not accept tray-only applications,
+requires meaningful development history, requires a real screenshot, and
+prohibits AI-generated manifests and AI-opened submission PRs. See
+[`flathub/SUBMISSION.md`](flathub/SUBMISSION.md).
+
 ## Flathub submission
 
 1. Push a tagged release.
