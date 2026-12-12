@@ -1,94 +1,108 @@
-# clio
+<p align="center">
+  <img src="assets/clio.png" width="96" alt="clio icon">
+</p>
 
-Clipboard history that lives in the tray menu. Copy text or an image, then pick it again from the top-bar menu. No application window, no search dialog, no cloud, no telemetry.
+<h1 align="center">clio</h1>
 
-Everything stays on the machine. The history database is plaintext; it is not encrypted and it is readable by any process running as the same user.
+<p align="center"><strong>The clipboard, remembered.</strong></p>
 
-## What it does
+The clipboard holds one thing at a time. Copy a link, then a command, then a phone number, and the earlier ones are gone. clio keeps the last ten things you copied in your top bar, so you can bring any of them back with one click.
 
-- Captures text and PNG screenshots/images copied on this GNOME session
-- Keeps the ten most recent items in the tray menu, newest first, pinned items marked with `★`
-- Clicking a menu item puts it back on the clipboard
-- Pin, pause, launch-at-startup, settings, clear history, and quit from the same menu
-- SQLite storage with hashing, deduplication, pins, age retention, item and byte caps
-- Command-line control for status, listing, copying, pinning, deleting, pausing, and clearing
+It handles text and screenshots, stays out of the way, and never sends anything off your machine. There is no account, no cloud, and no separate app window to manage. It sits in the tray like a menu: open it, pick what you need, and get back to work.
 
-There is no search field because a native tray menu cannot host one. The list is exactly what the menu shows: the ten most recent items. Images appear as an `Image · size` entry.
+## Why clio
 
-## Measured environment
+- **Recover what you copied.** The last ten text items and images are always one click away.
+- **Keep the important ones.** Pin a snippet, address, or command so cleanup does not remove it.
+- **Works with screenshots.** Copying an image stores it as an image, not a broken text entry.
+- **Private by default.** No network calls, no telemetry, no sync. Your history is a local SQLite file.
+- **Tiny footprint.** The release binary is about 9 MB and idles around 9 MB of memory.
+- **Easy to stop.** Pause capture before copying a password, or clear history from the same menu.
 
-GNOME Shell 50.1 on Wayland does **not** expose `ext-data-control` or `wlr-data-control` on this machine. `wl-clipboard-rs` reports `A required Wayland protocol ... is not supported`, and `wl-paste --watch` refuses the same way. One-shot `wl-paste` still works through the older data-device path.
+## Install
 
-Capture therefore uses `arboard` through XWayland with a 350 ms poll. Text and PNG images copied in the session are visible through the bridge; the recorded evidence is in `docs/designs/clio-implementation-notes.md`. If GNOME gains data-control, the capture backend can move back to an event-driven path.
+### Ubuntu / Debian package
 
-## Build
-
-Requirements:
-
-- Rust 1.90 or newer (tested with 1.96)
-- A C compiler for bundled SQLite
-- An XWayland display (`DISPLAY` is set in this GNOME session)
-- `libxkbcommon`, `fontconfig`, and the usual X11 runtime libraries; no GTK needed
+Build the package on this machine, or download the latest `.deb` from [Releases](https://github.com/a7chax/clio/releases):
 
 ```sh
-cargo build --release
-cargo test
+./packaging/build-deb.sh
+sudo apt install ./dist/clio_0.1.0_amd64.deb
+clio start
+clio autostart on
 ```
 
-Run the tests without a desktop session:
+The tray icon appears when the `ubuntu-appindicators` GNOME extension is enabled.
+
+### Install for one user (no sudo)
+
+Requires Rust and a C compiler:
 
 ```sh
-cargo test --lib
+./install.sh
 ```
 
-## Start
+This builds the release binary, installs it under `~/.local`, adds the desktop entry and icon, enables login autostart, and starts the daemon. Use `./install.sh --no-autostart --no-start` to skip those steps.
+
+To remove it:
 
 ```sh
-./target/release/clio start
+./uninstall.sh          # keeps history and configuration
+./uninstall.sh --purge  # removes history, configuration, and logs too
 ```
 
-`start` launches the resident process in the background if it is not already running. For a foreground process with logs on stderr:
+### From source
 
 ```sh
-./target/release/clio daemon
+cargo install --path .
+clio start
 ```
 
-The tray icon appears if the `ubuntu-appindicators` GNOME extension is enabled. On this machine it is.
+### Start automatically
 
-### Autostart
+Use **Launch at startup** in the tray menu, or:
 
-Use **Launch at startup** in the tray menu, or write:
-
-`~/.config/autostart/clio.desktop`
-
-```ini
-[Desktop Entry]
-Type=Application
-Name=clio
-Comment=Local clipboard history
-Exec="/absolute/path/to/clio" daemon
-Terminal=false
-X-GNOME-Autostart-enabled=true
+```sh
+clio autostart on
 ```
 
-XDG autostart does not restart a crashed process. For restart-on-crash, use `packaging/clio.service` as a systemd user unit and adjust `ExecStart`.
+For restart-on-crash, use the systemd user unit:
+
+```sh
+systemctl --user enable --now clio
+```
+
+## Using clio
+
+Open the tray icon. The menu lists recent items, newest first:
+
+- `★` marks a pinned item
+- `Image · 2.8 KiB` marks a copied image
+- Clicking an item puts it back on the clipboard
+- **Pause capture** stops recording until you resume
+- **Clear history** deletes all items
+- **Settings** opens the configuration file
+- **Quit** stops the resident process
+
+There is no search field because a native tray menu cannot host one. The menu shows the ten most recent items.
 
 ## Commands
 
 ```text
-clio start                 start in the background if needed
-clio daemon                run in the foreground
-clio status [--json]       health, item count, watcher state
-clio list [--query Q]      recent rows
-clio copy <id>             put one row back on the clipboard
-clio pin <id>              pin a row
-clio unpin <id>            unpin a row
-clio delete <id>           delete a row and its image blob
-clio clear                 delete all history
-clio pause                 stop recording
-clio resume                resume recording
-clio path                  print storage and config paths
-clio quit                  stop the resident process
+clio start                   start in the background if needed
+clio daemon                  run in the foreground
+clio status [--json]         health, item count, capture state
+clio list [--query Q]        recent rows with ids
+clio copy <id>               put one row back on the clipboard
+clio pin <id>                pin a row
+clio unpin <id>              unpin a row
+clio delete <id>             delete a row and its image blob
+clio clear                   delete all history
+clio pause                   stop recording
+clio resume                  resume recording
+clio autostart on|off|status manage login autostart
+clio path                    print storage and configuration paths
+clio quit                    stop the resident process
 ```
 
 Use `clio list` to find ids; the tray menu does not display them.
@@ -105,13 +119,21 @@ max_total_bytes = 268435456
 retention_days = 7
 ```
 
-Changes apply after the daemon restarts. Invalid values fall back to defaults and print a warning. The tray **Settings** item opens this file in the default editor.
+Changes apply after the daemon restarts. Invalid values fall back to defaults and print a warning.
 
-## Storage
+## How it works
+
+- GNOME Shell 50.1 on Wayland does not expose the data-control clipboard protocol on this machine, so `wl-clipboard-rs` and `wl-paste --watch` cannot be used.
+- Capture uses `arboard` through the XWayland clipboard bridge with a 350 ms poll. Text and PNG images are read and written from one dedicated thread, so the resident process remains the only clipboard writer.
+- History is SQLite with content hashing, deduplication, pins, age retention, and item/byte caps.
+- The tray uses `tray-icon`'s pure-Rust `ksni` backend. GTK is not linked.
+- The measured details are in [`docs/designs/clio-implementation-notes.md`](docs/designs/clio-implementation-notes.md).
+
+### Storage
 
 - Database: `~/.local/share/clio/history.db`
-- Image blobs: `~/.local/share/clio/blobs/<hash>.png`
-- Thumbnails: `~/.local/share/clio/thumbs/<hash>.png` (generated, not shown in the current menu)
+- Images: `~/.local/share/clio/blobs/<hash>.png`
+- Thumbnails: `~/.local/share/clio/thumbs/<hash>.png` (not shown in the current menu)
 - Socket: `$XDG_RUNTIME_DIR/clio/sock`
 - Log: `~/.local/state/clio/clio.log`
 
@@ -124,17 +146,26 @@ cp -a ~/.local/share/clio/blobs /tmp/clio-blobs
 
 ## Privacy
 
-- Capture is plaintext. Password managers that clear the clipboard after a few seconds do not protect an item captured inside that window.
-- Use **Pause capture** before copying secrets, and **Clear history** to purge.
-- Any process running as your user can read the database and the socket.
+- History is plaintext. Password managers that clear the clipboard after a few seconds do not protect an item captured inside that window.
+- Pause capture before copying secrets, and clear history to purge.
+- Any process running as your same user can read the database and the socket.
 - Logs contain hashes and byte counts, not clipboard content.
 
 ## Limitations
 
-- No search; the native menu shows the ten most recent items.
-- No thumbnails in the menu; images are listed by size.
-- No global hotkey and no popup window. GNOME Wayland does not allow either without a Shell extension.
+- No search or thumbnails in the menu. A searchable popover would require a GNOME Shell extension.
+- No global hotkey or popup window. GNOME Wayland does not allow either without a Shell extension.
 - No auto-paste. Selecting an item only puts it on the clipboard.
 - One MIME type is stored and replayed per item. HTML-only copies replay as text.
 - Capture depends on the XWayland clipboard bridge and polls every 350 ms.
 - Tray behavior depends on the AppIndicator extension and GNOME's StatusNotifier support.
+
+## Development
+
+```sh
+cargo test
+cargo clippy --all-targets
+./packaging/build-deb.sh
+```
+
+The tray-only build was verified on GNOME Shell 50.1 with Wayland and XWayland. The 11 storage and configuration tests pass without a desktop session.

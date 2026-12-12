@@ -1,6 +1,6 @@
 use crate::autostart;
 use crate::ipc;
-use clap::{Parser, Subcommand};
+use clap::{Parser, Subcommand, ValueEnum};
 use clio_core::config::Config;
 use clio_core::paths::Paths;
 use serde_json::Value;
@@ -14,6 +14,13 @@ use serde_json::Value;
 pub struct Cli {
     #[command(subcommand)]
     pub command: Option<Command>,
+}
+
+#[derive(ValueEnum, Clone, Copy, Debug)]
+pub enum AutostartAction {
+    On,
+    Off,
+    Status,
 }
 
 #[derive(Subcommand, Debug)]
@@ -45,6 +52,11 @@ pub enum Command {
     Quit,
     /// Print storage and configuration paths.
     Path,
+    /// Enable, disable, or report login autostart.
+    Autostart {
+        #[arg(value_enum)]
+        action: AutostartAction,
+    },
     /// List recent history rows.
     List {
         #[arg(long, default_value = "")]
@@ -136,6 +148,33 @@ pub fn run(cli: Cli) -> anyhow::Result<()> {
         }
         Some(Command::Quit) => {
             ipc::simple("quit")?;
+            Ok(())
+        }
+        Some(Command::Autostart { action }) => {
+            let paths = Paths::resolve();
+            match action {
+                AutostartAction::Status => {
+                    println!(
+                        "autostart: {} ({})",
+                        if autostart::is_enabled(&paths.autostart_file) {
+                            "enabled"
+                        } else {
+                            "disabled"
+                        },
+                        paths.autostart_file.display()
+                    );
+                }
+                AutostartAction::On => {
+                    let exe = std::env::current_exe()?;
+                    autostart::set_enabled(&paths.autostart_file, &exe, true)?;
+                    println!("autostart enabled: {}", paths.autostart_file.display());
+                }
+                AutostartAction::Off => {
+                    let exe = std::env::current_exe()?;
+                    autostart::set_enabled(&paths.autostart_file, &exe, false)?;
+                    println!("autostart disabled");
+                }
+            }
             Ok(())
         }
         Some(Command::Path) => {

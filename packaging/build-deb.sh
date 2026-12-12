@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+VERSION="$(awk -F'"' '/^version = /{print $2; exit}' Cargo.toml)"
+ARCH="$(dpkg --print-architecture)"
+PKG="clio"
+STAGE="dist/stage"
+OUT="dist/${PKG}_${VERSION}_${ARCH}.deb"
+
+echo "Building release binary..."
+cargo build --release
+
+echo "Staging ${PKG} ${VERSION} (${ARCH})..."
+rm -rf "$STAGE" "$OUT"
+mkdir -p \
+    "$STAGE/DEBIAN" \
+    "$STAGE/usr/bin" \
+    "$STAGE/usr/share/applications" \
+    "$STAGE/usr/share/icons/hicolor/scalable/apps" \
+    "$STAGE/usr/share/icons/hicolor/256x256/apps" \
+    "$STAGE/usr/lib/systemd/user" \
+    "$STAGE/usr/share/doc/$PKG"
+
+install -m755 target/release/clio "$STAGE/usr/bin/clio"
+install -m644 packaging/clio.desktop "$STAGE/usr/share/applications/clio.desktop"
+install -m644 assets/clio.svg "$STAGE/usr/share/icons/hicolor/scalable/apps/clio.svg"
+install -m644 assets/clio.png "$STAGE/usr/share/icons/hicolor/256x256/apps/clio.png"
+install -m644 packaging/clio.service "$STAGE/usr/lib/systemd/user/clio.service"
+install -m644 README.md LICENSE "$STAGE/usr/share/doc/$PKG/"
+install -m644 docs/designs/clio-implementation-notes.md "$STAGE/usr/share/doc/$PKG/"
+
+SIZE="$(du -sk "$STAGE" | awk '{print $1}')"
+
+cat > "$STAGE/DEBIAN/control" <<EOF
+Package: $PKG
+Version: $VERSION
+Section: utils
+Priority: optional
+Architecture: $ARCH
+Installed-Size: $SIZE
+Depends: libc6, libgcc-s1, xdg-utils
+Recommends: gnome-shell-extension-appindicator
+Maintainer: a7chax <a7chax@users.noreply.github.com>
+Homepage: https://github.com/a7chax/clio
+Description: clipboard history in the GNOME tray
+ clio keeps a local, plaintext history of copied text and images and lists
+ the ten most recent items in the AppIndicator tray menu. Selecting an item
+ puts it back on the clipboard. It has no cloud sync and no telemetry.
+ .
+ The tray requires an AppIndicator host such as the ubuntu-appindicators
+ GNOME extension. Capture uses the XWayland clipboard bridge on GNOME
+ Wayland sessions where data-control is unavailable.
+EOF
+
+cat > "$STAGE/DEBIAN/postinst" <<'EOF'
+#!/bin/sh
+set -e
+if [ "$1" = "configure" ]; then
+    cat <<'MSG'
+clio is installed.
+
+Start it now:
+  clio start
+
+Or enable the systemd user service:
+  systemctl --user enable --now clio
+
+To start at login without systemd:
+  clio autostart on
+MSG
+fi
+exit 0
+EOF
+chmod 755 "$STAGE/DEBIAN/postinst"
+
+cat > "$STAGE/DEBIAN/postrm" <<'EOF'
+#!/bin/sh
+set -e
+if [ "$1" = "remove" ] || [ "$1" = "purge" ]; then
+    if command -v systemctl >/dev/null 2>&1; then
+        systemctl --user daemon-reload 2>/dev/null || true
+    fi
+fi
+exit 0
+EOF
+chmod 755 "$STAGE/DEBIAN/postrm"
+
+dpkg-deb --root-owner-group -Zxz --build "$STAGE" "$OUT"
+echo
+echo "Built: $OUT"
+dpkg-deb --info "$OUT"

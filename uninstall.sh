@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd "$(dirname "$0")"
+
+PREFIX="${PREFIX:-$HOME/.local}"
+PURGE=0
+
+usage() {
+    cat <<EOF
+Remove a user install created by install.sh.
+
+Usage: ./uninstall.sh [options]
+
+Options:
+  --prefix DIR   prefix used at install time (default: \$HOME/.local)
+  --purge        also delete history, configuration, logs, and cache socket
+  -h, --help     show this help
+EOF
+}
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --prefix)
+            shift
+            [ $# -gt 0 ] || { echo "--prefix needs a directory" >&2; exit 2; }
+            PREFIX="$1"
+            ;;
+        --prefix=*)
+            PREFIX="${1#--prefix=}"
+            ;;
+        --purge)
+            PURGE=1
+            ;;
+        -h|--help)
+            usage
+            exit 0
+            ;;
+        *)
+            echo "unknown option: $1" >&2
+            usage >&2
+            exit 2
+            ;;
+    esac
+    shift
+done
+
+BIN="$PREFIX/bin/clio"
+if [ -x "$BIN" ]; then
+    "$BIN" autostart off 2>/dev/null || true
+    "$BIN" quit 2>/dev/null || true
+fi
+
+rm -f "$BIN"
+rm -f "$PREFIX/share/applications/clio.desktop"
+rm -f "$PREFIX/share/icons/hicolor/scalable/apps/clio.svg"
+rm -f "$PREFIX/share/icons/hicolor/256x256/apps/clio.png"
+rm -f "$HOME/.config/systemd/user/clio.service"
+rm -f "$HOME/.config/autostart/clio.desktop"
+
+if command -v systemctl >/dev/null 2>&1; then
+    systemctl --user daemon-reload 2>/dev/null || true
+fi
+
+if [ "$PURGE" = 1 ]; then
+    rm -rf "$HOME/.local/share/clio" "$HOME/.local/state/clio" "$HOME/.config/clio"
+    echo "Removed clio and its history, configuration, and logs."
+else
+    echo "Removed clio. History and configuration were kept."
+    echo "Run with --purge to delete them."
+fi

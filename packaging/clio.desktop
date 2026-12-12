@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=clio
+GenericName=Clipboard History
+Comment=Clipboard history in the tray
+Exec=clio start
+Icon=clio
+Terminal=false
+Categories=Utility;
+Keywords=clipboard;history;paste;
+StartupNotify=false

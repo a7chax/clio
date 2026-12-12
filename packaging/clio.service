@@ -5,7 +5,7 @@ PartOf=graphical-session.target
 
 [Service]
 Type=simple
-ExecStart=/usr/local/bin/clio daemon
+ExecStart=/usr/bin/clio daemon
 Restart=on-failure
 RestartSec=2
 
