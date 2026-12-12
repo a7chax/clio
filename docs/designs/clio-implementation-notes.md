@@ -35,7 +35,9 @@ The tray uses `tray-icon`'s pure-Rust `ksni` backend. GTK is not linked.
 
 ## Resource use
 
-Debug build, idle after startup: about 178 MB RSS and 0.0% instantaneous CPU (4.1% average over the first 33 seconds, including startup). The release build and longer idle measurement remain open.
+Release build (stripped, 9.3 MB binary), idle: about 9 MB RSS and 0.3% average CPU over 37 seconds. The CPU cost comes from the 350 ms XWayland poll. Debug build before the tray-only removal was 178 MB RSS.
+
+The release build and the tray-only UI were measured after the first implementation commit; binary size is from `ls -lh target/release/clio`.
 
 ## Open
 
