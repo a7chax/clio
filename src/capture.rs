@@ -99,7 +99,8 @@ fn ingest(state: &Arc<AppState>, kind: Kind, bytes: &[u8], mime: &str) {
         .flatten();
     let mut store = state.store.lock().unwrap();
     // The user may have paused while the clipboard was being read.
-    if store.is_paused().unwrap_or(false) {
+    // If that cannot be told, do not store the item.
+    if store.is_paused().unwrap_or(true) {
         return;
     }
     let result = match kind {

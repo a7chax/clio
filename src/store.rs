@@ -569,12 +569,22 @@ fn like_pattern(query: &str) -> String {
     pattern
 }
 
+/// A small file can describe an enormous picture, and decoding it takes 3 or 4 bytes per pixel.
+/// An 8K screenshot has 33 million.
+pub const MAX_PIXELS: u64 = 100_000_000;
+
 /// Pixels. Twice the size of a macOS menu preview, so it is sharp on a Retina display.
 const THUMB_MAX: (u32, u32) = (680, 80);
 
 /// A small PNG of the image. Slow for large images, because it has to decode them.
 pub fn make_thumbnail(bytes: &[u8]) -> anyhow::Result<Vec<u8>> {
-    let img = image::load_from_memory(bytes)?;
+    let reader = || image::ImageReader::new(Cursor::new(bytes)).with_guessed_format();
+    let (width, height) = reader()?.into_dimensions()?;
+    anyhow::ensure!(
+        u64::from(width) * u64::from(height) <= MAX_PIXELS,
+        "{width}x{height} is too large to decode"
+    );
+    let img = reader()?.decode()?;
     let (max_width, max_height) = THUMB_MAX;
     let thumb = if img.width() > max_width || img.height() > max_height {
         img.thumbnail(max_width, max_height)
@@ -718,6 +728,23 @@ mod tests {
             let thumb = s.thumb_path(&Store::hash_bytes(png.get_ref()));
             assert_eq!(image::image_dimensions(thumb).unwrap(), expected);
         }
+    }
+
+    #[test]
+    fn an_enormous_picture_is_kept_but_not_decoded() {
+        // The start of a PNG that claims to be 20000 by 20000 pixels.
+        let png = b"\x89\x50\x4e\x47\x0d\x0a\x1a\x0a\x00\x00\x00\x0d\
+                    \x49\x48\x44\x52\x00\x00\x4e\x20\x00\x00\x4e\x20\x08\x02\x00\x00\x00\
+                    \x6c\x12\xd1\x6e\x00\x00\x00\x08\
+                    \x49\x44\x41\x54\x78\x9c\x03\x00\x00\x00\x00\x01\x48\x06\x89\xd2";
+        let err = make_thumbnail(png).unwrap_err().to_string();
+        assert!(err.contains("too large"), "{err}");
+
+        let (_dir, mut s) = store(Config::default());
+        s.ingest_image(png, None, "image/png", 1).unwrap();
+        let rows = s.list("", 10).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert!(!s.thumb_path(&rows[0].hash).exists());
     }
 
     #[test]

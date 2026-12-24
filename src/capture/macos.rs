@@ -1,6 +1,6 @@
 use super::{ingest, CopyCmd};
 use crate::daemon::AppState;
-use clio_core::store::Kind;
+use clio_core::store::{Kind, MAX_PIXELS};
 use objc2::rc::{autoreleasepool, Retained};
 use objc2::runtime::NSObjectProtocol;
 use objc2::sel;
@@ -47,6 +47,8 @@ enum Content {
 pub struct Backend {
     pasteboard: Retained<NSPasteboard>,
     seen: Option<NSInteger>,
+    /// The item that macOS did not let clio read, to be read once the user allows it.
+    refused: Option<NSInteger>,
 }
 
 impl Backend {
@@ -57,7 +59,11 @@ impl Backend {
     /// Ignores what is already on the clipboard: it may have been copied while clio was paused.
     fn with(pasteboard: Retained<NSPasteboard>) -> Self {
         let seen = Some(pasteboard.changeCount());
-        Self { pasteboard, seen }
+        Self {
+            pasteboard,
+            seen,
+            refused: None,
+        }
     }
 
     pub fn poll(&mut self, state: &Arc<AppState>) {
@@ -71,13 +77,13 @@ impl Backend {
             if !self.changed() {
                 return;
             }
-            if state.store.lock().unwrap().is_paused().unwrap_or(false) {
+            if state.store.lock().unwrap().is_paused().unwrap_or(true) {
                 self.skip();
                 return;
             }
             std::thread::sleep(SETTLE);
             let content = self.read();
-            self.report_access(state);
+            self.refused = self.report_access(state).then_some(self.seen).flatten();
             match content {
                 Some(Content::Text(text)) => {
                     ingest(state, Kind::Text, text.as_bytes(), "text/plain")
@@ -129,6 +135,7 @@ impl Backend {
     /// Treat whatever is on the clipboard now as already handled.
     fn skip(&mut self) {
         self.seen = Some(self.pasteboard.changeCount());
+        self.refused = None;
     }
 
     /// Reads the current item once. `None` means it is still being written; ask again later.
@@ -204,6 +211,10 @@ impl Backend {
             return Some(data.to_vec());
         }
         let bitmap = NSBitmapImageRep::imageRepWithData(&data)?;
+        let pixels = bitmap.pixelsWide().saturating_mul(bitmap.pixelsHigh());
+        if u64::try_from(pixels).map_or(true, |pixels| pixels > MAX_PIXELS) {
+            return None;
+        }
         // SAFETY: an empty dictionary has no wrongly typed values.
         let png = unsafe {
             bitmap.representationUsingType_properties(
@@ -220,14 +231,15 @@ impl Backend {
         if !is_blocked() {
             return;
         }
-        self.report_access(state);
-        if !is_blocked() && !state.store.lock().unwrap().is_paused().unwrap_or(false) {
+        // Any other item on the clipboard was copied while paused, and stays out of the history.
+        if !self.report_access(state) && self.refused == Some(self.pasteboard.changeCount()) {
             self.seen = None;
         }
     }
 
     /// Shows or clears the "blocked" notice when the user changes clio's clipboard permission.
-    fn report_access(&self, state: &Arc<AppState>) {
+    /// Returns whether access is blocked.
+    fn report_access(&self, state: &Arc<AppState>) -> bool {
         // `accessBehavior` exists since macOS 15.4.
         let blocked = self.pasteboard.respondsToSelector(sel!(accessBehavior))
             && self.pasteboard.accessBehavior() == NSPasteboardAccessBehavior::AlwaysDeny;
@@ -244,6 +256,7 @@ impl Backend {
             }
             crate::tray::sync_async(state);
         }
+        blocked
     }
 }
 
@@ -538,5 +551,37 @@ mod tests {
         b.put(TEXT, b"public");
         b.0.poll(&state);
         assert_eq!(texts(&state), ["public"]);
+    }
+
+    fn block(state: &AppState) {
+        *state.watcher.last_error.lock().unwrap() = Some(BLOCKED.into());
+    }
+
+    #[test]
+    fn allowing_access_does_not_store_what_was_copied_while_paused() {
+        let (_dir, state) = state();
+        let mut b = Board::new();
+        block(&state);
+        pause(&state, true);
+        b.clear();
+        b.put(TEXT, b"secret");
+        pause(&state, false);
+        for _ in 0..3 {
+            b.0.poll(&state);
+        }
+        assert!(texts(&state).is_empty());
+    }
+
+    #[test]
+    fn allowing_access_stores_the_item_that_was_refused() {
+        let (_dir, state) = state();
+        let mut b = Board::new();
+        b.clear();
+        b.put(TEXT, b"hello");
+        b.0.skip();
+        b.0.refused = b.0.seen;
+        block(&state);
+        b.0.poll(&state);
+        assert_eq!(texts(&state), ["hello"]);
     }
 }
