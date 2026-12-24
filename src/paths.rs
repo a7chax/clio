@@ -15,6 +15,11 @@ pub struct Paths {
 }
 
 fn env_path(key: &str) -> Option<PathBuf> {
+    // A Mac login item does not see variables set in the shell, so honoring them would give the
+    // app and the command line different histories.
+    if cfg!(target_os = "macos") {
+        return None;
+    }
     std::env::var_os(key)
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
@@ -34,10 +39,21 @@ impl Paths {
             .join("clio");
         let runtime_dir = env_path("XDG_RUNTIME_DIR")
             .map(|p| p.join("clio"))
-            .unwrap_or_else(|| std::env::temp_dir().join("clio-runtime"));
-        let autostart_dir = env_path("XDG_CONFIG_HOME")
-            .unwrap_or_else(|| home.join(".config"))
-            .join("autostart");
+            .unwrap_or_else(|| {
+                if cfg!(target_os = "macos") {
+                    // macOS purges its temp directory, which would orphan a running process.
+                    state_dir.join("run")
+                } else {
+                    std::env::temp_dir().join("clio-runtime")
+                }
+            });
+        let autostart_file = if cfg!(target_os = "macos") {
+            home.join("Library/LaunchAgents/io.github.a7chax.clio.plist")
+        } else {
+            env_path("XDG_CONFIG_HOME")
+                .unwrap_or_else(|| home.join(".config"))
+                .join("autostart/clio.desktop")
+        };
 
         Self {
             config_file: config_dir.join("config.toml"),
@@ -46,7 +62,7 @@ impl Paths {
             thumbs_dir: data_dir.join("thumbs"),
             socket: runtime_dir.join("sock"),
             log_file: state_dir.join("clio.log"),
-            autostart_file: autostart_dir.join("clio.desktop"),
+            autostart_file,
             config_dir,
             data_dir,
             runtime_dir,

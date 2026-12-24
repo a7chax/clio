@@ -9,7 +9,7 @@ use serde_json::Value;
 #[command(
     name = "clio",
     version,
-    about = "Local clipboard history for GNOME Wayland"
+    about = "Local clipboard history for the GNOME tray and the macOS menu bar"
 )]
 pub struct Cli {
     #[command(subcommand)]
@@ -70,6 +70,9 @@ pub enum Command {
 
 pub fn run(cli: Cli) -> anyhow::Result<()> {
     match cli.command {
+        // Opening Clio.app runs the binary without arguments.
+        #[cfg(target_os = "macos")]
+        None if ipc::app_bundle(&std::env::current_exe()?).is_some() => crate::daemon::run(),
         None => {
             use clap::CommandFactory;
             Cli::command().print_help()?;
@@ -233,21 +236,41 @@ pub fn ensure_config(paths: &Paths) -> anyhow::Result<Config> {
     let (config, warnings) = Config::load(&paths.config_file);
     for warning in warnings {
         eprintln!("clio: {warning}");
+        log::warn!("{warning}");
     }
     Ok(config)
 }
 
 pub fn open_settings(paths: &Paths) -> anyhow::Result<()> {
     ensure_config(paths)?;
-    let status = std::process::Command::new("xdg-open")
-        .arg(&paths.config_file)
-        .status();
+    #[cfg(target_os = "macos")]
+    if let Err(err) = Config::add_hotkey(&paths.config_file) {
+        log::warn!("shortcut not added to the settings file: {err}");
+    }
+    open_in_editor(&paths.config_file)
+}
+
+#[cfg(target_os = "macos")]
+fn open_in_editor(file: &std::path::Path) -> anyhow::Result<()> {
+    let status = std::process::Command::new("open")
+        .arg("-t")
+        .arg(file)
+        // The editor would inherit clio's own memory setting.
+        .env_remove(crate::macos::MEMORY_SETTING)
+        .status()?;
+    anyhow::ensure!(status.success(), "could not open {}", file.display());
+    Ok(())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn open_in_editor(file: &std::path::Path) -> anyhow::Result<()> {
+    let status = std::process::Command::new("xdg-open").arg(file).status();
     if status.map(|s| s.success()).unwrap_or(false) {
         return Ok(());
     }
     std::process::Command::new("gio")
         .arg("open")
-        .arg(&paths.config_file)
+        .arg(file)
         .status()?;
     Ok(())
 }

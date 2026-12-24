@@ -19,7 +19,11 @@ Options:
   --no-start        do not start the daemon after installing
   -h, --help        show this help
 
-Files installed:
+Files installed on macOS:
+  ~/Applications/Clio.app
+  PREFIX/bin/clio (link into Clio.app)
+
+Files installed on Linux:
   PREFIX/bin/clio
   PREFIX/share/applications/clio.desktop
   PREFIX/share/icons/hicolor/{scalable,16x16..512x512}/apps/clio.*
@@ -55,6 +59,10 @@ while [ $# -gt 0 ]; do
     esac
     shift
 done
+
+if [ "$(uname -s)" = Darwin ]; then
+    exec ./packaging/macos/install.sh "$PREFIX" "$DO_AUTOSTART" "$DO_START"
+fi
 
 if [ "$PREFIX" = "$HOME/.local" ] && ! command -v cargo >/dev/null 2>&1; then
     echo "cargo is required to build clio" >&2

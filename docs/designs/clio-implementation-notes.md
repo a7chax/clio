@@ -44,4 +44,27 @@ The release build and the tray-only UI were measured after the first implementat
 - Release binary size and idle RSS/CPU measurement.
 - AppIndicator behavior across GNOME upgrades.
 - Clipboard bridge behavior for applications that do not sync to XWayland.
-- Search and thumbnails require a GNOME Shell extension, which this build does not include.
+- On GNOME, search in the menu and thumbnails require a GNOME Shell extension, which this build does not include.
+
+## macOS (2026-12-24)
+
+Measured on macOS 27.3, Apple silicon, release build, with `footprint` and `vmmap -summary`. The images were 5120×2880, copied by a separate process to a private pasteboard.
+
+| Probe | Result |
+| --- | --- |
+| Binary in `Clio.app` | 5 to 6 MB |
+| Idle, ten menu items with four previews | 9 to 14 MB |
+| A 5K PNG on the clipboard | 19 to 24 MB; macOS keeps the current item in clio's memory |
+| A 5K TIFF on the clipboard | 51 to 56 MB, for the same reason |
+| After then copying text | back to 9 to 14 MB |
+| Peak while handling the TIFF | 166 to 182 MB |
+| The same steps without `MallocSpaceEfficient=1` | 191 MB, and it stayed there |
+| Menu images without `preferredImageVisibility` | not tested; the macOS 27 SDK header says they are typically hidden |
+| Memory after opening the menu, with and without the search box | 16 MB and 13 MB; about 9 MB before it is first opened |
+| 80 menu rebuilds after using the search box | one search box left in memory, no growth |
+| Shortcut pressed with another app in front | menu opens; arrow keys and Escape reach it; the other app stays in front |
+| Shortcut pressed while a menu is open | delivered only after it closes, unless a menu item has the same keys |
+| Search box as an enabled menu item | loses the keyboard when another row is selected; as a disabled item it keeps it |
+| Capture while the menu is open | menu stays open; the item appears the next time it opens |
+| Clipboard permission prompt | not tested |
+| Icon when `Clio.app` is opened and the process then calls `exec` | never appears; without `exec` it does |

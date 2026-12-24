@@ -89,6 +89,16 @@ pub fn status() -> anyhow::Result<StatusPayload> {
     Ok(serde_json::from_value(value)?)
 }
 
+/// The `.app` directory that contains `exe`, if it is a bundle's main executable.
+#[cfg(target_os = "macos")]
+pub fn app_bundle(exe: &std::path::Path) -> Option<&std::path::Path> {
+    let macos = exe.parent().filter(|dir| dir.ends_with("Contents/MacOS"))?;
+    let app = macos.parent()?.parent()?;
+    app.extension()
+        .is_some_and(|ext| ext == "app")
+        .then_some(app)
+}
+
 pub fn start() -> anyhow::Result<()> {
     if send("status", None, None).is_ok() {
         println!("clio is already running");
@@ -96,8 +106,17 @@ pub fn start() -> anyhow::Result<()> {
     }
 
     let exe = std::env::current_exe()?;
-    std::process::Command::new(exe)
-        .arg("daemon")
+    let mut command = std::process::Command::new(&exe);
+    command.arg("daemon");
+    #[cfg(target_os = "macos")]
+    command.env(crate::macos::MEMORY_SETTING, "1");
+    // Launched through its bundle, clio asks for clipboard access as itself, not as the terminal.
+    #[cfg(target_os = "macos")]
+    if let Some(app) = app_bundle(&exe.canonicalize()?) {
+        command = std::process::Command::new("open");
+        command.arg("-g").arg(app);
+    }
+    command
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -119,4 +138,21 @@ pub fn start() -> anyhow::Result<()> {
         last.map(|e| e.to_string())
             .unwrap_or_else(|| "no response".into())
     )
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::app_bundle;
+    use std::path::Path;
+
+    #[test]
+    fn app_bundle_is_found_only_from_its_executable() {
+        let exe = Path::new("/Users/me/Applications/Clio.app/Contents/MacOS/clio");
+        assert_eq!(
+            app_bundle(exe),
+            Some(Path::new("/Users/me/Applications/Clio.app"))
+        );
+        assert_eq!(app_bundle(Path::new("/Users/me/.local/bin/clio")), None);
+        assert_eq!(app_bundle(Path::new("clio")), None);
+    }
 }

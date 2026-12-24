@@ -6,6 +6,8 @@ mod capture;
 mod cli;
 mod daemon;
 mod ipc;
+#[cfg(target_os = "macos")]
+mod macos;
 mod tray;
 
 use clap::Parser;

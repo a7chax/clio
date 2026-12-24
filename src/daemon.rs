@@ -7,7 +7,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 pub struct WatcherHealth {
     pub alive: AtomicBool,
@@ -33,8 +33,9 @@ pub struct AppState {
     pub paths: Paths,
     pub store: Mutex<Store>,
     pub watcher: WatcherHealth,
-    pub ignore: Mutex<Option<(String, Instant)>>,
     pub quit: AtomicBool,
+    /// Set on resume, so that macOS capture skips what was copied while paused.
+    pub resumed: AtomicBool,
     pub copy_tx: Mutex<Option<std::sync::mpsc::Sender<crate::capture::CopyCmd>>>,
     pub main_tx: Mutex<Option<std::sync::mpsc::Sender<crate::tray::MainCmd>>>,
 }
@@ -45,11 +46,18 @@ impl AppState {
             paths,
             store: Mutex::new(store),
             watcher: WatcherHealth::default(),
-            ignore: Mutex::new(None),
             quit: AtomicBool::new(false),
+            resumed: AtomicBool::new(false),
             copy_tx: Mutex::new(None),
             main_tx: Mutex::new(None),
         }
+    }
+
+    pub fn set_paused(&self, store: &mut Store, paused: bool) -> anyhow::Result<()> {
+        if !paused && store.is_paused()? {
+            self.resumed.store(true, Ordering::Relaxed);
+        }
+        store.set_paused(paused)
     }
 }
 
@@ -95,6 +103,7 @@ pub fn run() -> anyhow::Result<()> {
 
     let (main_tx, main_rx) = std::sync::mpsc::channel();
     *state.main_tx.lock().unwrap() = Some(main_tx);
+    #[cfg(not(target_os = "macos"))]
     if let Err(err) = crate::tray::start(&state) {
         log::warn!("tray unavailable: {err}");
     }
@@ -106,6 +115,9 @@ pub fn run() -> anyhow::Result<()> {
         .expect("failed to spawn IPC thread");
 
     log::info!("clio daemon listening on {}", paths.socket.display());
+    #[cfg(target_os = "macos")]
+    crate::macos::run(state.clone(), main_rx)?;
+    #[cfg(not(target_os = "macos"))]
     while let Ok(cmd) = main_rx.recv() {
         match cmd {
             crate::tray::MainCmd::Refresh => crate::tray::rebuild(&state),
@@ -113,10 +125,14 @@ pub fn run() -> anyhow::Result<()> {
         }
     }
 
-    state.quit.store(true, Ordering::Relaxed);
-    let _ = std::fs::remove_file(&paths.socket);
-    log::info!("clio daemon stopped");
+    shutdown(&state);
     Ok(())
+}
+
+pub fn shutdown(state: &AppState) {
+    state.quit.store(true, Ordering::Relaxed);
+    let _ = std::fs::remove_file(&state.paths.socket);
+    log::info!("clio daemon stopped");
 }
 
 fn init_logging(paths: &Paths) {
@@ -175,7 +191,7 @@ fn handle_request(request: Request, state: &Arc<AppState>) -> Response {
         "status" => Ok(serde_json::to_value(status_payload(state))?),
         "pause" | "resume" => {
             let paused = request.op == "pause";
-            state.store.lock().unwrap().set_paused(paused)?;
+            state.set_paused(&mut state.store.lock().unwrap(), paused)?;
             crate::tray::sync_async(state);
             Ok(json!(paused))
         }

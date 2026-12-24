@@ -2,7 +2,7 @@
 name = "clio"
 version = "0.1.2"
 edition = "2021"
-description = "Local clipboard history for GNOME Wayland"
+description = "Local clipboard history for the GNOME tray and the macOS menu bar"
 license = "MIT"
 repository = "https://github.com/a7chax/clio"
 
@@ -16,7 +16,6 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow = "1"
-arboard = "3.7"
 blake3 = "1"
 clap = { version = "4", features = ["derive"] }
 dirs = "7"
@@ -30,6 +29,43 @@ thiserror = "2"
 toml = "1"
 tray-icon = { version = "0.26.1", default-features = false, features = ["ksni"] }
 
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+arboard = "3.7"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+dispatch2 = { version = "0.3", default-features = false, features = ["std"] }
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = [
+    "std",
+    "NSApplication",
+    "NSBitmapImageRep",
+    "NSControl",
+    "NSEvent",
+    "NSImage",
+    "NSImageRep",
+    "NSMenu",
+    "NSMenuItem",
+    "NSPasteboard",
+    "NSResponder",
+    "NSRunningApplication",
+    "NSSearchField",
+    "NSTextField",
+    "NSView",
+    "NSWindow",
+] }
+objc2-foundation = { version = "0.3", default-features = false, features = [
+    "std",
+    "NSArray",
+    "NSData",
+    "NSDictionary",
+    "NSGeometry",
+    "NSNotification",
+    "NSObjCRuntime",
+    "NSProcessInfo",
+    "NSRunLoop",
+    "NSString",
+    "NSThread",
+] }
 
 [dev-dependencies]
 tempfile = "3"
