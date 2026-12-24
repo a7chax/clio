@@ -6,9 +6,14 @@
 
 <p align="center"><strong>The clipboard, remembered.</strong></p>
 
-The clipboard holds one thing at a time. Copy a link, then a command, then a phone number, and the earlier ones are gone. clio keeps the last ten things you copied in your top bar, so you can bring any of them back with one click.
+The clipboard holds one thing at a time. Copy a link, then a command, then a phone number, and the earlier ones are gone. clio keeps the last ten things you copied in the GNOME tray or the Mac menu bar, so you can bring any of them back with one click.
 
 It handles text and screenshots, stays out of the way, and never sends anything off your machine. There is no account, no cloud, and no separate app window to manage. It sits in the tray like a menu: open it, pick what you need, and get back to work.
+
+<p align="center">
+  <img src="assets/macos-menu.png" width="368" alt="The clio menu on macOS: a search box, two copied images, six copied texts, and the menu commands">
+  <br><sub>The menu on macOS. The GNOME menu shows the same list without the search box and the pictures.</sub>
+</p>
 
 ## Why clio
 
@@ -16,10 +21,22 @@ It handles text and screenshots, stays out of the way, and never sends anything 
 - **Keep the important ones.** Pin a snippet, address, or command so cleanup does not remove it.
 - **Works with screenshots.** Copying an image stores it as an image, not a broken text entry.
 - **Private by default.** No network calls, no telemetry, no sync. Your history is a local SQLite file.
-- **Tiny footprint.** The release binary is about 9 MB and idles around 9 MB of memory.
+- **Tiny footprint.** On Linux the release binary is about 9 MB and idles around 9 MB of memory. On macOS it is about 5 MB and uses about 9 MB after starting and about 16 MB once the menu has been opened.
 - **Easy to stop.** Pause capture before copying a password, or clear history from the same menu.
 
 ## Install
+
+### macOS
+
+Requires macOS 11 or later, Rust, and the Xcode command line tools:
+
+```sh
+./install.sh
+```
+
+This builds `Clio.app`, puts it in `~/Applications`, links the `clio` command into `~/.local/bin`, turns on launch at login, and starts it. Use `--no-autostart` or `--no-start` to skip those steps.
+
+macOS may ask whether clio can read the clipboard. Always allow it, or clio cannot record what you copy. The app is signed only for the Mac that built it and is not notarized, so rebuilding it can make macOS ask again, and a copy sent to another Mac will be blocked at first.
 
 ### Ubuntu / Debian package
 
@@ -62,7 +79,7 @@ flatpak run io.github.a7chax.clio
 
 Inside the sandbox the tray's **Launch at startup** action is disabled because it cannot write the host autostart directory. Add `flatpak run io.github.a7chax.clio` to your desktop's Startup Applications instead. See [`flatpak/README.md`](flatpak/README.md).
 
-### Install for one user (no sudo)
+### Linux, for one user (no sudo)
 
 Requires Rust and a C compiler:
 
@@ -102,17 +119,33 @@ systemctl --user enable --now clio
 
 ## Using clio
 
-Open the tray icon. The menu lists recent items, newest first:
+Open the tray icon. The menu lists ten items: pinned ones first, then the most recent:
 
 - `★` marks a pinned item
-- `Image · 2.8 KiB` marks a copied image
+- `Image · 2.8 KiB` marks a copied image; on macOS the row is the picture itself
 - Clicking an item puts it back on the clipboard
 - **Pause capture** stops recording until you resume
 - **Clear history** deletes all items
 - **Settings** opens the configuration file
 - **Quit** stops the resident process
 
-There is no search field because a native tray menu cannot host one. The menu shows the ten most recent items.
+Pinned items count toward the ten.
+
+On macOS the menu opens with a search box. Type to search the whole history, not only the ten items shown. Return copies the top result, the arrow keys choose another one, and Escape closes the menu. Search finds text only, in any case, and matches your words in the order you typed them. On GNOME the tray menu cannot hold a search box; use `clio list --query "<words>"` in a terminal.
+
+Shortcuts on macOS:
+
+| Keys | What they do |
+| --- | --- |
+| ⇧⌘V | Open or close the menu from any app. **Settings** lets you change it |
+| ↑ ↓ | Select an item |
+| Return | Copy the selected item, or the top search result |
+| ⌥⌫ | Delete the selected item |
+| ⌥P | Pin or unpin the selected item |
+
+After ⌥⌫ or ⌥P, select an item again before the next one. ⌥P needs a keyboard layout on which it types a character, as US and most Latin layouts do.
+
+⇧⌘V no longer reaches the app in front, where it often means "paste without formatting". If another clipboard manager uses the same shortcut, change one of them.
 
 ## Commands
 
@@ -147,22 +180,45 @@ max_total_bytes = 268435456
 retention_days = 7
 ```
 
-Changes apply after the daemon restarts. Invalid values fall back to defaults and print a warning.
+On macOS there is one more setting, the shortcut that opens the menu. **Settings** adds it to the file if it is missing:
+
+```toml
+hotkey = "shift+cmd+v"
+```
+
+Combine `cmd`, `shift`, `opt` and `ctrl` with a letter, a digit, `space` or `f1` to `f12`. Letters mean their position on a US keyboard; where that key types another letter, as on Dvorak, the shortcut opens the menu but Escape closes it. `""` turns the shortcut off. A change applies within a few seconds of saving, and the menu shows a warning if the shortcut cannot be used. While the file has an error, the current shortcut stays.
+
+The other settings apply after the daemon restarts. If the file cannot be parsed, clio uses the defaults for every setting, including the 7-day retention, and writes a warning to its log.
 
 ## How it works
 
+On Linux:
+
 - GNOME Shell 50.1 on Wayland does not expose the data-control clipboard protocol on this machine, so `wl-clipboard-rs` and `wl-paste --watch` cannot be used.
 - Capture uses `arboard` through the XWayland clipboard bridge with a 350 ms poll. Text and PNG images are read and written from one dedicated thread, so the resident process remains the only clipboard writer.
-- History is SQLite with content hashing, deduplication, pins, age retention, and item/byte caps.
 - The tray uses `tray-icon`'s pure-Rust `ksni` backend. GTK is not linked.
-- The measured details are in [`docs/designs/clio-implementation-notes.md`](docs/designs/clio-implementation-notes.md).
+
+On macOS:
+
+- clio checks the clipboard's change counter every 350 ms and reads the contents only when it moves.
+- PNG images are stored as copied. TIFF and JPEG images are converted to PNG.
+- Copying an image in Safari also copies its address; clio stores the image.
+- What is already on the clipboard when clio starts or resumes is not stored.
+- Items that an app marks as concealed, transient, or auto-generated are not stored.
+- The menu is a native `NSMenu`. There is no window or webview.
+- Copying a large picture raises memory for a moment: a 5K screenshot peaks at about 170 MB. `Clio.app`, the login item, and `clio start` set `MallocSpaceEfficient=1`, so that memory goes back to the system instead of staying with the process. Running `clio daemon` yourself does not.
+
+On both, history is SQLite with content hashing, deduplication, pins, age retention, and item/byte caps.
+
+The measured details are in [`docs/designs/clio-implementation-notes.md`](docs/designs/clio-implementation-notes.md).
 
 ### Storage
 
 - Database: `~/.local/share/clio/history.db`
 - Images: `~/.local/share/clio/blobs/<hash>.png`
-- Thumbnails: `~/.local/share/clio/thumbs/<hash>.png` (not shown in the current menu)
-- Socket: `$XDG_RUNTIME_DIR/clio/sock`
+- Thumbnails: `~/.local/share/clio/thumbs/<hash>.png` (shown in the menu on macOS only)
+- Socket: `$XDG_RUNTIME_DIR/clio/sock`, or `~/.local/state/clio/run/sock` on macOS, which ignores `XDG_*` variables
+- Login item on macOS: `~/Library/LaunchAgents/io.github.a7chax.clio.plist`
 - Log: `~/.local/state/clio/clio.log`
 
 Back up with a consistent database copy, then copy blobs as a superset:
@@ -175,25 +231,30 @@ cp -a ~/.local/share/clio/blobs /tmp/clio-blobs
 ## Privacy
 
 - History is plaintext. Password managers that clear the clipboard after a few seconds do not protect an item captured inside that window.
+- On macOS, clio skips items the source app marks as private. It does not detect secrets, and not every app marks them.
 - Pause capture before copying secrets, and clear history to purge.
 - Any process running as your same user can read the database and the socket.
 - Logs contain hashes and byte counts, not clipboard content.
 
 ## Limitations
 
-- No search or thumbnails in the menu. A searchable popover would require a GNOME Shell extension.
-- No global hotkey or popup window. GNOME Wayland does not allow either without a Shell extension.
+- No popup window. The GNOME menu has no search, shortcut to open it, or keys to delete and pin; on GNOME Wayland these need a Shell extension.
+- Search ignores case for the letters A to Z only, and does not find images. macOS does not pass Command shortcuts such as Cmd+A and Cmd+V to a search box in a menu.
+- Image previews appear on macOS only.
+- Copying an image file in Finder stores the file's name, not the picture.
 - No auto-paste. Selecting an item only puts it on the clipboard.
-- One MIME type is stored and replayed per item. HTML-only copies replay as text.
-- Capture depends on the XWayland clipboard bridge and polls every 350 ms.
-- Tray behavior depends on the AppIndicator extension and GNOME's StatusNotifier support.
+- One format is stored and replayed per item. Rich text is saved as plain text, and a copy that has only HTML is not recorded.
+- On Linux, capture depends on the XWayland clipboard bridge.
+- Capture polls every 350 ms, so an item replaced sooner than that can be missed.
+- On GNOME, tray behavior depends on the AppIndicator extension and GNOME's StatusNotifier support.
 
 ## Development
 
 ```sh
 cargo test
 cargo clippy --all-targets
-./packaging/build-deb.sh
+./packaging/build-deb.sh          # Linux
+./packaging/macos/build-app.sh   # macOS, writes dist/Clio.app
 ```
 
-The tray-only build was verified on GNOME Shell 50.1 with Wayland and XWayland. The 11 storage and configuration tests pass without a desktop session.
+The tray-only build was verified on GNOME Shell 50.1 with Wayland and XWayland. The storage and configuration tests pass without a desktop session. The macOS clipboard tests need a logged-in Mac session and use private pasteboards, so they do not touch your clipboard.

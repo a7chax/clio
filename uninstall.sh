@@ -51,7 +51,17 @@ if [ -x "$BIN" ]; then
     "$BIN" quit 2>/dev/null || true
 fi
 
+# The link may be gone or under another prefix; do not leave clio recording.
+APP_BIN="$HOME/Applications/Clio.app/Contents/MacOS/clio"
+if [ ! -x "$BIN" ] && [ -x "$APP_BIN" ]; then
+    "$APP_BIN" quit 2>/dev/null || true
+fi
+
 rm -f "$BIN"
+if [ "$(uname -s)" = Darwin ]; then
+    rm -rf "$HOME/Applications/Clio.app"
+    rm -f "$HOME/Library/LaunchAgents/io.github.a7chax.clio.plist"
+fi
 rm -f "$PREFIX/share/applications/clio.desktop"
 rm -f "$PREFIX/share/icons/hicolor/scalable/apps/clio.svg"
 for size in 16 24 32 48 64 128 256 512; do

@@ -1,20 +1,30 @@
 use crate::daemon::AppState;
-use clio_core::store::{Ingest, Kind, Store};
-use std::borrow::Cow;
-use std::io::Cursor;
+use clio_core::store::{make_thumbnail, Ingest, Kind};
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+#[cfg(not(target_os = "macos"))]
+#[path = "capture/linux.rs"]
+mod backend;
+#[cfg(target_os = "macos")]
+#[path = "capture/macos.rs"]
+mod backend;
+
+use backend::Backend;
+
 pub struct CopyCmd {
     pub bytes: Vec<u8>,
     pub mime: String,
     pub hash: String,
+    /// When the caller stops waiting. A later write could destroy something copied since.
+    pub deadline: Instant,
     pub reply: mpsc::Sender<Result<(), String>>,
 }
 
 const POLL: Duration = Duration::from_millis(350);
+const REPLAY_TIMEOUT: Duration = Duration::from_secs(3);
 
 pub fn spawn(state: Arc<AppState>) {
     let (tx, rx) = mpsc::channel();
@@ -26,24 +36,26 @@ pub fn spawn(state: Arc<AppState>) {
 }
 
 fn clipboard_loop(state: Arc<AppState>, rx: mpsc::Receiver<CopyCmd>) {
-    let mut clipboard = match connect(&state) {
-        Some(clipboard) => clipboard,
+    let mut backend = match connect(&state) {
+        Some(backend) => backend,
         None => return,
     };
     state.watcher.alive.store(true, Ordering::Relaxed);
-    *state.watcher.protocol.lock().unwrap() = "xwayland/arboard polling".into();
-    let mut last_text: Option<String> = None;
-    let mut last_image: Option<String> = None;
+    *state.watcher.protocol.lock().unwrap() = backend::PROTOCOL.into();
 
     while !state.quit.load(Ordering::Relaxed) {
         match rx.recv_timeout(POLL) {
+            Ok(cmd) if Instant::now() >= cmd.deadline => {
+                crate::trace!("dropped an expired replay");
+            }
             Ok(cmd) => {
-                let result = apply_copy(&state, &mut clipboard, &cmd);
+                let result = backend.write(&cmd);
+                if result.is_ok() {
+                    crate::trace!("replayed {} ({})", &cmd.hash[..12], cmd.mime);
+                }
                 let _ = cmd.reply.send(result);
             }
-            Err(RecvTimeoutError::Timeout) => {
-                poll(&state, &mut clipboard, &mut last_text, &mut last_image);
-            }
+            Err(RecvTimeoutError::Timeout) => backend.poll(&state),
             Err(RecvTimeoutError::Disconnected) => break,
         }
     }
@@ -51,18 +63,18 @@ fn clipboard_loop(state: Arc<AppState>, rx: mpsc::Receiver<CopyCmd>) {
     crate::trace!("clipboard thread stopped");
 }
 
-fn connect(state: &Arc<AppState>) -> Option<arboard::Clipboard> {
+fn connect(state: &Arc<AppState>) -> Option<Backend> {
     let mut backoff = 1u64;
     while !state.quit.load(Ordering::Relaxed) {
-        match arboard::Clipboard::new() {
-            Ok(clipboard) => {
+        match Backend::new() {
+            Ok(backend) => {
                 state.watcher.alive.store(true, Ordering::Relaxed);
                 *state.watcher.last_error.lock().unwrap() = None;
-                return Some(clipboard);
+                return Some(backend);
             }
             Err(err) => {
                 state.watcher.alive.store(false, Ordering::Relaxed);
-                *state.watcher.last_error.lock().unwrap() = Some(err.to_string());
+                *state.watcher.last_error.lock().unwrap() = Some(err.clone());
                 log::warn!("clipboard connect failed: {err}");
                 let deadline = Instant::now() + Duration::from_secs(backoff);
                 while Instant::now() < deadline && !state.quit.load(Ordering::Relaxed) {
@@ -75,70 +87,21 @@ fn connect(state: &Arc<AppState>) -> Option<arboard::Clipboard> {
     None
 }
 
-fn poll(
-    state: &Arc<AppState>,
-    clipboard: &mut arboard::Clipboard,
-    last_text: &mut Option<String>,
-    last_image: &mut Option<String>,
-) {
-    let paused = state.store.lock().unwrap().is_paused().unwrap_or(false);
-
-    match clipboard.get_text() {
-        Ok(text) if !text.is_empty() => {
-            let hash = Store::hash_bytes(text.as_bytes());
-            if last_text.as_deref() == Some(hash.as_str()) {
-                return;
-            }
-            *last_text = Some(hash.clone());
-            *last_image = None;
-            if paused {
-                return;
-            }
-            if ignored(state, &hash) {
-                crate::trace!("ignored self copy {}", &hash[..12]);
-                return;
-            }
-            ingest(state, Kind::Text, text.as_bytes(), "text/plain", &hash);
-            return;
-        }
-        Ok(_) => {}
-        Err(_) => {}
-    }
-
-    if let Ok(image) = clipboard.get_image() {
-        let Some(bytes) = encode_png(&image) else {
-            return;
-        };
-        let hash = Store::hash_bytes(&bytes);
-        if last_image.as_deref() == Some(hash.as_str()) {
-            return;
-        }
-        *last_image = Some(hash.clone());
-        *last_text = None;
-        if paused {
-            return;
-        }
-        if ignored(state, &hash) {
-            crate::trace!("ignored self copy {}", &hash[..12]);
-            return;
-        }
-        ingest(state, Kind::Image, &bytes, "image/png", &hash);
-    }
-}
-
-fn ignored(state: &Arc<AppState>, hash: &str) -> bool {
-    state
-        .ignore
-        .lock()
-        .unwrap()
-        .as_ref()
-        .map(|(expected, until)| expected == hash && Instant::now() < *until)
-        .unwrap_or(false)
-}
-
-fn ingest(state: &Arc<AppState>, kind: Kind, bytes: &[u8], mime: &str, hash: &str) {
+fn ingest(state: &Arc<AppState>, kind: Kind, bytes: &[u8], mime: &str) {
     let now = crate::daemon::now();
+    // Decoding a large image takes a while, and the menu needs the store to open and to search.
+    let needs_thumbnail = kind == Kind::Image
+        && (state.store.lock().unwrap())
+            .needs_thumbnail(bytes)
+            .unwrap_or(false);
+    let thumbnail = needs_thumbnail
+        .then(|| make_thumbnail(bytes).ok())
+        .flatten();
     let mut store = state.store.lock().unwrap();
+    // The user may have paused while the clipboard was being read.
+    if store.is_paused().unwrap_or(false) {
+        return;
+    }
     let result = match kind {
         Kind::Text => match std::str::from_utf8(bytes) {
             Ok(text) => store.ingest_text(text, mime, now),
@@ -147,7 +110,7 @@ fn ingest(state: &Arc<AppState>, kind: Kind, bytes: &[u8], mime: &str, hash: &st
                 return;
             }
         },
-        Kind::Image => store.ingest_image(bytes, mime, now),
+        Kind::Image => store.ingest_image(bytes, thumbnail, mime, now),
     };
     match result {
         Ok(Ingest::Inserted(id)) => {
@@ -157,7 +120,8 @@ fn ingest(state: &Arc<AppState>, kind: Kind, bytes: &[u8], mime: &str, hash: &st
             crate::tray::sync_async(state);
         }
         Ok(Ingest::Duplicate(_)) => {
-            let _ = hash;
+            drop(store);
+            crate::tray::sync_async(state);
         }
         Ok(Ingest::Skipped(reason)) => {
             state.watcher.dropped.fetch_add(1, Ordering::Relaxed);
@@ -168,59 +132,6 @@ fn ingest(state: &Arc<AppState>, kind: Kind, bytes: &[u8], mime: &str, hash: &st
             log::warn!("capture store failed: {err}");
         }
     }
-}
-
-fn apply_copy(
-    state: &Arc<AppState>,
-    clipboard: &mut arboard::Clipboard,
-    cmd: &CopyCmd,
-) -> Result<(), String> {
-    let result = match cmd.mime.as_str() {
-        "image/png" | "image/jpeg" => set_image(clipboard, &cmd.bytes),
-        _ => clipboard
-            .set_text(String::from_utf8_lossy(&cmd.bytes).into_owned())
-            .map_err(|e| e.to_string()),
-    };
-    if result.is_ok() {
-        *state.ignore.lock().unwrap() =
-            Some((cmd.hash.clone(), Instant::now() + Duration::from_secs(2)));
-        crate::trace!("replayed {} ({})", &cmd.hash[..12], cmd.mime);
-    }
-    result
-}
-
-fn set_image(clipboard: &mut arboard::Clipboard, bytes: &[u8]) -> Result<(), String> {
-    let img = image::load_from_memory(bytes).map_err(|e| e.to_string())?;
-    let rgba = img.to_rgba8();
-    let (width, height) = rgba.dimensions();
-    clipboard
-        .set_image(arboard::ImageData {
-            width: width as usize,
-            height: height as usize,
-            bytes: Cow::Owned(rgba.into_raw()),
-        })
-        .map_err(|e| e.to_string())
-}
-
-fn encode_png(image: &arboard::ImageData<'_>) -> Option<Vec<u8>> {
-    let expected = image.width.checked_mul(image.height)?.checked_mul(4)?;
-    if image.bytes.len() != expected {
-        log::warn!(
-            "clipboard image has {} bytes, expected {expected}",
-            image.bytes.len()
-        );
-        return None;
-    }
-    let buffer = image::RgbaImage::from_raw(
-        image.width as u32,
-        image.height as u32,
-        image.bytes.to_vec(),
-    )?;
-    let mut png = Cursor::new(Vec::new());
-    image::DynamicImage::ImageRgba8(buffer)
-        .write_to(&mut png, image::ImageFormat::Png)
-        .ok()?;
-    Some(png.into_inner())
 }
 
 pub fn copy_item(state: &Arc<AppState>, id: i64) -> anyhow::Result<()> {
@@ -257,9 +168,10 @@ pub fn copy_item(state: &Arc<AppState>, id: i64) -> anyhow::Result<()> {
         bytes,
         mime,
         hash,
+        deadline: Instant::now() + REPLAY_TIMEOUT,
         reply: reply_tx,
     })?;
-    match reply_rx.recv_timeout(Duration::from_secs(3)) {
+    match reply_rx.recv_timeout(REPLAY_TIMEOUT) {
         Ok(Ok(())) => Ok(()),
         Ok(Err(err)) => anyhow::bail!("clipboard copy failed: {err}"),
         Err(_) => anyhow::bail!("clipboard thread did not answer"),

@@ -150,7 +150,28 @@ impl Store {
         )
     }
 
-    pub fn ingest_image(&mut self, bytes: &[u8], mime: &str, now: i64) -> anyhow::Result<Ingest> {
+    /// Whether `ingest_image` would store this image, and so need a thumbnail for it.
+    pub fn needs_thumbnail(&self, bytes: &[u8]) -> anyhow::Result<bool> {
+        if bytes.len() > self.config.max_image_bytes || self.is_paused()? {
+            return Ok(false);
+        }
+        let known: bool = self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM items WHERE hash = ?1)",
+            params![Self::hash_bytes(bytes)],
+            |row| row.get(0),
+        )?;
+        Ok(!known)
+    }
+
+    /// Pass the result of `make_thumbnail` to keep that slow step away from the store's lock;
+    /// without it, the thumbnail is made here.
+    pub fn ingest_image(
+        &mut self,
+        bytes: &[u8],
+        thumbnail: Option<Vec<u8>>,
+        mime: &str,
+        now: i64,
+    ) -> anyhow::Result<Ingest> {
         if bytes.len() > self.config.max_image_bytes {
             return Ok(Ingest::Skipped("image over item cap"));
         }
@@ -169,7 +190,10 @@ impl Store {
             return Err(err.into());
         }
         let thumb = self.thumb_path(&hash);
-        if let Err(err) = make_thumbnail(bytes, &thumb) {
+        let written = thumbnail
+            .map_or_else(|| make_thumbnail(bytes), Ok)
+            .and_then(|png| Ok(write_atomic(&thumb, &png)?));
+        if let Err(err) = written {
             log::warn!("thumbnail failed for {hash}: {err}");
         }
 
@@ -271,18 +295,21 @@ impl Store {
         Ok(Ingest::Inserted(id))
     }
 
+    /// The newest items, pinned ones first. A `query` keeps the texts that contain its words in
+    /// that order, whatever is between them, so a text that spans lines is found too.
     pub fn list(&self, query: &str, limit: usize) -> anyhow::Result<Vec<Item>> {
+        let pattern = like_pattern(query);
         let limit = limit.clamp(1, 1000) as i64;
         let mut stmt = self.conn.prepare(
             "SELECT id, hash, kind, mime, text, blob_ext, bytes, created_at, last_seen, pinned
              FROM items
-             WHERE (?1 = '' OR (kind = 'text' AND text LIKE '%' || ?1 || '%'))
+             WHERE (?1 = '' OR (kind = 'text' AND text LIKE ?1 ESCAPE '\\'))
              ORDER BY pinned DESC, last_seen DESC, id DESC
              LIMIT ?2",
         )?;
         let blobs = self.blobs_dir.clone();
         let thumbs = self.thumbs_dir.clone();
-        let rows = stmt.query_map(params![query, limit], |row| {
+        let rows = stmt.query_map(params![pattern, limit], |row| {
             row_to_item(row, &blobs, &thumbs)
         })?;
         let mut items = Vec::new();
@@ -524,13 +551,39 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     Ok(())
 }
 
-fn make_thumbnail(bytes: &[u8], path: &Path) -> anyhow::Result<()> {
+/// Empty when there is nothing to search for.
+fn like_pattern(query: &str) -> String {
+    let mut pattern = String::new();
+    for word in query.split_whitespace() {
+        pattern.push('%');
+        for ch in word.chars() {
+            if matches!(ch, '%' | '_' | '\\') {
+                pattern.push('\\');
+            }
+            pattern.push(ch);
+        }
+    }
+    if !pattern.is_empty() {
+        pattern.push('%');
+    }
+    pattern
+}
+
+/// Pixels. Twice the size of a macOS menu preview, so it is sharp on a Retina display.
+const THUMB_MAX: (u32, u32) = (680, 80);
+
+/// A small PNG of the image. Slow for large images, because it has to decode them.
+pub fn make_thumbnail(bytes: &[u8]) -> anyhow::Result<Vec<u8>> {
     let img = image::load_from_memory(bytes)?;
-    let thumb = img.thumbnail(256, 256);
+    let (max_width, max_height) = THUMB_MAX;
+    let thumb = if img.width() > max_width || img.height() > max_height {
+        img.thumbnail(max_width, max_height)
+    } else {
+        img
+    };
     let mut buf = Cursor::new(Vec::new());
     thumb.write_to(&mut buf, image::ImageFormat::Png)?;
-    write_atomic(path, buf.get_ref())?;
-    Ok(())
+    Ok(buf.into_inner())
 }
 
 #[cfg(test)]
@@ -621,7 +674,7 @@ mod tests {
     fn search_matches_substring_and_skips_images() {
         let (_dir, mut s) = store(Config::default());
         s.ingest_text("hello world", "text/plain", 1).unwrap();
-        s.ingest_image(&png_bytes(), "image/png", 2).unwrap();
+        s.ingest_image(&png_bytes(), None, "image/png", 2).unwrap();
         assert_eq!(s.list("world", 10).unwrap().len(), 1);
         assert_eq!(s.list("", 10).unwrap().len(), 2);
         assert_eq!(s.list("image", 10).unwrap().len(), 0);
@@ -631,7 +684,7 @@ mod tests {
     fn image_blob_and_thumb_are_written_and_deleted() {
         let (dir, mut s) = store(Config::default());
         let bytes = png_bytes();
-        let id = match s.ingest_image(&bytes, "image/png", 10).unwrap() {
+        let id = match s.ingest_image(&bytes, None, "image/png", 10).unwrap() {
             Ingest::Inserted(id) => id,
             _ => panic!(),
         };
@@ -642,6 +695,67 @@ mod tests {
         assert!(!item.blob_path.unwrap().exists());
         assert!(!item.thumb_path.unwrap().exists());
         drop(dir);
+    }
+
+    #[test]
+    fn thumbnails_fit_the_preview_and_are_never_enlarged() {
+        let (_dir, mut s) = store(Config::default());
+        for (size, expected) in [
+            ((1360, 160), (680, 80)),
+            ((400, 800), (40, 80)),
+            ((30, 20), (30, 20)),
+        ] {
+            let mut png = Cursor::new(Vec::new());
+            image::DynamicImage::new_rgb8(size.0, size.1)
+                .write_to(&mut png, image::ImageFormat::Png)
+                .unwrap();
+            // Made in advance, as the clipboard thread does.
+            assert!(s.needs_thumbnail(png.get_ref()).unwrap());
+            let thumb = make_thumbnail(png.get_ref()).unwrap();
+            s.ingest_image(png.get_ref(), Some(thumb), "image/png", 1)
+                .unwrap();
+            assert!(!s.needs_thumbnail(png.get_ref()).unwrap());
+            let thumb = s.thumb_path(&Store::hash_bytes(png.get_ref()));
+            assert_eq!(image::image_dimensions(thumb).unwrap(), expected);
+        }
+    }
+
+    #[test]
+    fn search_matches_what_the_user_typed() {
+        let (_dir, mut s) = store(Config::default());
+        for (now, text) in [
+            (1, "git rebase\n    --onto main"),
+            (2, "100% done"),
+            (3, "1000 done"),
+            (4, "snake_case"),
+            (5, "snakeXcase"),
+            (6, r"C:\temp"),
+        ] {
+            s.ingest_text(text, "text/plain", now).unwrap();
+        }
+        let mut png = Cursor::new(Vec::new());
+        image::DynamicImage::new_rgb8(2, 2)
+            .write_to(&mut png, image::ImageFormat::Png)
+            .unwrap();
+        s.ingest_image(png.get_ref(), None, "image/png", 7).unwrap();
+
+        let found = |query: &str| -> Vec<String> {
+            let rows = s.list(query, 10).unwrap();
+            rows.into_iter().filter_map(|row| row.text).collect()
+        };
+        assert_eq!(found("REBASE --onto"), ["git rebase\n    --onto main"]);
+        assert_eq!(found("100%"), ["100% done"]);
+        assert_eq!(found("e_c"), ["snake_case"]);
+        assert_eq!(found(r"c:\t"), [r"C:\temp"]);
+        assert_eq!(found("done "), ["1000 done", "100% done"]);
+        assert!(found("missing").is_empty());
+        // A blank search is no search: images are listed again.
+        assert_eq!(s.list("  ", 10).unwrap().len(), 7);
+        assert!(s
+            .list("done", 10)
+            .unwrap()
+            .iter()
+            .all(|row| row.kind == Kind::Text));
     }
 
     #[test]

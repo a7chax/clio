@@ -1,4 +1,4 @@
-.PHONY: build test install uninstall deb clean
+.PHONY: build test install uninstall deb app clean
 
 build:
 	cargo build --release
@@ -14,6 +14,9 @@ uninstall:
 
 deb:
 	./packaging/build-deb.sh
+
+app:
+	./packaging/macos/build-app.sh
 
 clean:
 	cargo clean
