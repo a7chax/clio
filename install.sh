@@ -38,9 +38,10 @@ with systemctl. Any other running clio is left alone when this shell has
 no display, as in an ssh login: the installer then prints the two commands
 to run on the desktop. --no-start leaves it alone.
 
-The extension gives the menu a search box, picture rows, and keys to delete
-and pin, on GNOME Shell 50. GNOME Shell loads it at the next login. Until
-then, and without it, the plain tray menu is used. An extension that you
+The extension gives the menu a search box, picture rows, keys to delete and
+pin, and a shortcut that opens it, Ctrl+Alt+V, on GNOME Shell 50. GNOME Shell
+loads it at the next login. Until then, and without it, the plain tray menu is
+used. An extension that you
 turned off with "gnome-extensions disable" is updated and stays off.
 EOF
 }

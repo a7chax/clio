@@ -4,7 +4,7 @@ This file is the project system prompt for coding and go-to-market work in this 
 
 ## Product facts
 
-clio is a local clipboard history for GNOME and macOS. The list is the native tray or menu bar menu: the ten most recent text and image items, pinned items first and marked `★`, then newest first. Clicking an item copies it back. On macOS, an image row is a small picture, and a search box at the top of the menu searches the text of the whole history, a global shortcut (⇧⌘V, configurable) opens the menu, and ⌥⌫ and ⌥P delete and pin the selected item. On GNOME 50 with the clio Shell extension turned on, the menu has the search box, picture rows, and Alt+BackSpace and Alt+P to delete and pin the highlighted item; without the extension the menu is the plain list. Linux has no global shortcut. The app has no window, no cloud, and no telemetry.
+clio is a local clipboard history for GNOME and macOS. The list is the native tray or menu bar menu: the ten most recent text and image items, pinned items first and marked `★`, then newest first. Clicking an item copies it back. On macOS, an image row is a small picture, and a search box at the top of the menu searches the text of the whole history, a global shortcut (⇧⌘V, configurable) opens the menu, and ⌥⌫ and ⌥P delete and pin the selected item. On GNOME 50 with the clio Shell extension turned on, the menu has the search box, picture rows, Alt+BackSpace and Alt+P to delete and pin the highlighted item, and Ctrl+Alt+V (fixed, not configurable) opens the menu from any window; without the extension the menu is the plain list and Linux has no global shortcut. The app has no window, no cloud, and no telemetry.
 
 - Language: Rust, edition 2021
 - Storage: SQLite (bundled rusqlite), text inline, PNG blobs on disk
@@ -21,7 +21,7 @@ clio is a local clipboard history for GNOME and macOS. The list is the native tr
 - Keep the resident process the only clipboard writer. Clipboard reads and writes live on one dedicated thread.
 - Keep the store UI-free: schema, dedupe, retention, caps, and pins belong in `clio_core`.
 - Do not add Slint, GTK, or a popup window without an explicit owner decision. The tray menu is the product surface.
-- The GNOME Shell extension in `gnome-extension/` is the only JavaScript. It only draws the menu: it never touches the clipboard or the database, does all I/O asynchronously, and while the menu is closed it only keeps its attach connection and watches for clio's socket to appear. It does not poll.
+- The GNOME Shell extension in `gnome-extension/` is the only JavaScript. It only draws the menu: it never touches the clipboard or the database, does all I/O asynchronously, and while the menu is closed it only keeps its attach connection, holds the Ctrl+Alt+V shortcut while connected, and watches for clio's socket to appear. It does not poll.
 - Socket protocol changes only add. After an upgrade the old extension code talks to the new daemon until the next login.
 - Keep platform code in `src/capture/linux.rs`, `src/extension.rs` (Linux only), `gnome-extension/`, `src/capture/macos.rs`, `src/macos.rs`, and `src/macos/`. Linux-only code inside the shared `src/daemon.rs` and `src/tray.rs` sits in `cfg(not(target_os = "macos"))` items. Changes for one platform must not alter the other.
 - On macOS, AppKit menu calls run on the main thread, and nothing on it may wait for the clipboard thread.
@@ -52,7 +52,7 @@ Allowed claims:
 - Last ten clipboard items in the tray
 - Text and PNG images
 - On macOS, searching the text history from the menu, and a configurable shortcut that opens it
-- On GNOME, search, picture rows, and the delete and pin keys, only together with “with the clio Shell extension on GNOME 50”
+- On GNOME, search, picture rows, the delete and pin keys, and the Ctrl+Alt+V shortcut, only together with “with the clio Shell extension on GNOME 50”
 - Pin, pause, clear, autostart, settings, quit
 - Local SQLite history, no cloud, no telemetry, MIT license
 - Linux: about 9 MB binary and roughly 9 MB idle memory, measured before the extension. Say with it that the extension runs inside GNOME Shell, so its memory is not part of this figure. macOS: about 5 MB binary, about 9 MB of memory after starting and about 16 MB once the menu has been opened
@@ -60,14 +60,14 @@ Allowed claims:
 
 Forbidden or unsupported claims:
 
-- Search, picture rows, or the delete and pin keys on GNOME without “with the clio Shell extension on GNOME 50”, or any of these in the Flatpak
+- Search, picture rows, the delete and pin keys, or the shortcut on GNOME without “with the clio Shell extension on GNOME 50”, or any of these in the Flatpak
 - Image search, a popover, or a window
-- A global shortcut on Linux, or auto-paste
+- A configurable shortcut on Linux, a shortcut on Linux without the extension, or auto-paste
 - A Linux memory figure that leaves out that the extension runs inside GNOME Shell, so its memory is not part of clio's figure
 - Encryption, secret detection (on macOS clio only skips items the source app marks private), or password-manager integration
 - Wayland-native clipboard access
 - Windows support, or a downloadable or notarized macOS app
-- “Pelican for Linux” without immediately stating that Linux has no shortcut and that search on GNOME needs the clio Shell extension on GNOME 50
+- “Pelican for Linux” without immediately stating that search and the shortcut on GNOME need the clio Shell extension on GNOME 50
 - “Lightweight” without the measured size or a qualifier
 
 Tone: plain, specific, and honest about limits. No promotional adjectives, no fake benchmarks, no “seamless”, “powerful”, “revolutionary”, or “game-changing”. Disclose that you are the author when posting in communities. Follow each community's self-promotion rules and do not cross-post identical text to many places at once.

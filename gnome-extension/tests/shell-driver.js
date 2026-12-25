@@ -11,6 +11,7 @@ import Clutter from 'gi://Clutter';
 import GdkPixbuf from 'gi://GdkPixbuf';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 
@@ -37,6 +38,8 @@ const GRACE_MS = 500;
 // The key that is P on a US keyboard, as the kernel numbers it. A press by number is the same
 // key on every layout; a press by symbol is whichever key has that symbol.
 const P_KEY = 25;
+// The same for V.
+const V_KEY = 47;
 
 const lines = [];
 function say(line) {
@@ -129,6 +132,34 @@ async function altPKey() {
     await sleep(40);
     keyboard.notify_keyval(now(), Clutter.KEY_Alt_L, Clutter.KeyState.RELEASED);
     await sleep(80);
+}
+// Ctrl+Alt+V, the shortcut that opens the menu, by the letter or by the place of the key.
+async function shortcut({keyval = Clutter.KEY_v, place = false, hold = 30} = {}) {
+    const press = state => place
+        ? keyboard.notify_key(now(), V_KEY, state)
+        : keyboard.notify_keyval(now(), keyval, state);
+    keyboard.notify_keyval(now(), Clutter.KEY_Control_L, Clutter.KeyState.PRESSED);
+    keyboard.notify_keyval(now(), Clutter.KEY_Alt_L, Clutter.KeyState.PRESSED);
+    await sleep(40);
+    press(Clutter.KeyState.PRESSED);
+    await sleep(hold);
+    press(Clutter.KeyState.RELEASED);
+    await sleep(40);
+    keyboard.notify_keyval(now(), Clutter.KEY_Alt_L, Clutter.KeyState.RELEASED);
+    keyboard.notify_keyval(now(), Clutter.KEY_Control_L, Clutter.KeyState.RELEASED);
+    await sleep(150);
+}
+// Takes the shortcut, as another program would. Returns null when somebody has it already.
+function takeShortcut() {
+    const action = global.display.grab_accelerator('<Control><Alt>v', Meta.KeyBindingFlags.NONE);
+    if (action === Meta.KeyBindingAction.NONE)
+        return null;
+    return {giveBack: () => global.display.ungrab_accelerator(action)};
+}
+function shortcutIsFree() {
+    const taken = takeShortcut();
+    taken?.giveBack();
+    return taken !== null;
 }
 // Switches to one of the keyboard layouts that shell-smoke.sh put in the settings.
 async function layout(id) {
@@ -643,6 +674,53 @@ export default class Driver extends Extension {
         next.menu.close();
         await sleep(300);
 
+        part('Ctrl+Alt+V');
+        check(!shortcutIsFree(), 'clio holds the shortcut while its icon is shown');
+        await shortcut();
+        await until(isOpen, 'Ctrl+Alt+V opens the menu');
+        await until(async () => rows().length > 0 && await matches(''), 'and it is filled');
+        check(onEntry() && entry().text === '',
+            `the search box has the keyboard and is empty (${focusName()}, "${entry().text}")`);
+        await type('note');
+        await until(async () => await matches('note'), 'what is typed then is searched for');
+        await shortcut();
+        await until(() => !isOpen(), 'Ctrl+Alt+V again closes the menu');
+        await sleep(300);
+        let toggles = 0;
+        const toggleId = indicator().menu.connect('open-state-changed', () => toggles++);
+        await shortcut({hold: 1500});
+        check(isOpen() && toggles === 1,
+            `held down, it opens the menu once and leaves it open (${toggles} changes)`);
+        indicator().menu.disconnect(toggleId);
+        await key(Clutter.KEY_Down);
+        check(highlighted() === 0, 'a row is highlighted');
+        await shortcut();
+        await until(() => !isOpen(), 'the shortcut closes the menu from a row too');
+        await sleep(300);
+        await key(Clutter.KEY_Caps_Lock);
+        check(keymap.get_caps_lock_state(), 'Caps Lock is on');
+        await shortcut({place: true});
+        await until(isOpen, 'with Caps Lock on, the shortcut opens the menu');
+        await key(Clutter.KEY_Caps_Lock);
+        check(!keymap.get_caps_lock_state(), 'Caps Lock is off again');
+        await key(Clutter.KEY_Escape);
+        await until(() => !isOpen(), 'Escape closes the menu');
+        await sleep(300);
+        next.menu.open();
+        await sleep(300);
+        await shortcut();
+        await until(() => isOpen() && !next.menu.isOpen,
+            'while the menu of another icon is open, the shortcut switches to clio');
+        await key(Clutter.KEY_Escape);
+        await until(() => !isOpen(), 'Escape closes the menu');
+        await sleep(300);
+        // As under a window that fills the screen. The menu would have no icon to hang from.
+        Main.layoutManager.panelBox.hide();
+        await shortcut();
+        check(await stays(() => !isOpen()), 'while the top bar is hidden, the shortcut does nothing');
+        Main.layoutManager.panelBox.show();
+        await sleep(300);
+
         part('other keyboard layouts');
         // Whether clio now has the pin of this item the other way round, and putting it back.
         const toggled = async item =>
@@ -672,8 +750,23 @@ export default class Driver extends Extension {
         await key(Clutter.KEY_Escape);
         await until(() => !isOpen(), 'Escape closes the menu');
 
+        await shortcut({place: true});
+        await until(isOpen, 'with a Russian layout, Ctrl+Alt and the key that is V on a US ' +
+            'keyboard open the menu');
+        await shortcut({place: true});
+        await until(() => !isOpen(), 'and close it');
+        await sleep(300);
+
         // Dvorak has the letter L on that key, and P on another one.
         await layout('us+dvorak');
+        await shortcut({place: true});
+        check(await stays(() => !isOpen()),
+            'with a Dvorak layout, Ctrl+Alt and that key, which is K there, do nothing');
+        await shortcut();
+        await until(isOpen, 'Ctrl+Alt and the key that is V there open the menu');
+        await shortcut();
+        await until(() => !isOpen(), 'and close it');
+        await sleep(300);
         await open('the menu opens again');
         await key(Clutter.KEY_Down);
         await key(Clutter.KEY_Down);
@@ -762,9 +855,27 @@ export default class Driver extends Extension {
             await until(() => trayIcon() === 'visible',
                 () => `the AppIndicator extension draws it again (${trayIcon()})`);
         }
-        await sleep(500);
+        await sleep(1000);
+        const other = takeShortcut();
+        check(other !== null, 'the shortcut is free while the extension is off');
+        Main.extensionManager.enableExtension(UUID);
+        await until(() => indicator()?.visible === true,
+            'turned on while another program has the shortcut, the icon is back');
+        await open('and a click opens the menu');
+        await key(Clutter.KEY_Escape);
+        await until(() => !isOpen(), 'Escape closes the menu');
+        await shortcut();
+        check(await stays(() => !isOpen()), 'the shortcut is left to the other program');
+        Main.extensionManager.disableExtension(UUID);
+        other?.giveBack();
+        // Long enough for the AppIndicator extension to load the menu of clio's tray icon.
+        await sleep(1000);
         Main.extensionManager.enableExtension(UUID);
         await until(() => indicator()?.visible === true, 'turned on again, the icon is back');
+        await shortcut();
+        await until(isOpen, 'and Ctrl+Alt+V opens the menu');
+        await key(Clutter.KEY_Escape);
+        await until(() => !isOpen(), 'Escape closes the menu');
         await until(async () => await trayStatus(daemonPid) === 'Passive',
             "and clio's own tray icon is hidden again");
         if (APPINDICATOR) {
@@ -808,6 +919,7 @@ export default class Driver extends Extension {
         part('the mode of the lock screen, and back');
         Main.sessionMode.pushMode('unlock-dialog');
         await until(() => indicator() === undefined, 'the lock screen has no clio icon');
+        check(shortcutIsFree(), 'nor the shortcut');
         await until(async () => await trayStatus(daemonPid) === 'Active',
             "and clio's own tray icon is not hidden meanwhile");
         await sleep(500);
@@ -823,6 +935,10 @@ export default class Driver extends Extension {
         check(onEntry() && await matches(''), 'with the keyboard in the search box, and its rows');
         await key(Clutter.KEY_Escape);
         await until(() => !isOpen(), 'Escape closes it');
+        await shortcut();
+        await until(isOpen, 'and Ctrl+Alt+V opens it');
+        await shortcut();
+        await until(() => !isOpen(), 'and closes it');
         await sleep(300);
 
         part('clio dies while the menu is open');
@@ -830,6 +946,7 @@ export default class Driver extends Extension {
         GLib.spawn_command_line_sync(`kill -9 ${daemonPid}`);
         await until(() => !indicator().visible, 'the icon hides when clio is killed');
         check(!isOpen(), 'and its menu closes');
+        check(shortcutIsFree(), 'and Ctrl+Alt+V goes to other programs again');
         await sleep(300);
 
         // At a login the Shell and the extension run before clio does. clio must leave the
@@ -862,7 +979,8 @@ export default class Driver extends Extension {
         await sleep(300);
 
         part('clear, quit');
-        await open('the menu opens again');
+        await shortcut();
+        await until(() => isOpen() && rows().length > 0, 'Ctrl+Alt+V opens the menu of that clio');
         await click(row('Clear history'));
         await until(async () => await count() === 0, '"Clear history" empties the history');
         await open('the menu opens again');
