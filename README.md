@@ -188,7 +188,7 @@ What has been checked so far:
 
 - A test script opened and operated the menu in a throwaway headless GNOME Shell 50.1 (see [Development](#development)). This covers search, the keys, the pointer and the rows below the history. The clio in that test has no clipboard and refuses every copy.
 - In a logged-in session (GNOME Shell 50.1 on Ubuntu 26.04, Wayland, 25 December 2026): the extension loaded at login and showed the only clio icon, the menu opened with the search box focused, a pinned row and picture rows, and a click on a text row put that text on the clipboard. The GNOME picture at the top of this page is from that session. The clicks were sent by a script, with sample items in the history.
-- Not yet checked in a logged-in session: typing a search, Return, the arrow keys, Alt+BackSpace, Alt+P, copying a picture row, the lock screen, and turning the extension off.
+- Nothing else has been checked in a logged-in session yet. That includes typing a search, Return, the arrow keys, Alt+BackSpace, Alt+P, copying a picture row, the rows below the history, the lock screen, and turning the extension off.
 
 ### From source
 
