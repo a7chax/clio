@@ -1,7 +1,8 @@
 // The clio menu in the GNOME top bar: a search box, the history rows, and the rows that control
 // clio. This file only draws the menu and sends requests. The clio daemon builds the rows, and it
 // alone reads the clipboard and the database. While the menu is closed, the extension only keeps
-// its `attach` connection to clio and watches for clio's socket to appear. It does not poll.
+// its `attach` connection to clio, watches for clio's socket to appear, and holds the shortcut
+// that opens the menu. It does not poll.
 
 import Atk from 'gi://Atk';
 import Clutter from 'gi://Clutter';
@@ -10,6 +11,8 @@ import GdkPixbuf from 'gi://GdkPixbuf';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
+import Meta from 'gi://Meta';
+import Shell from 'gi://Shell';
 import St from 'gi://St';
 
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
@@ -24,6 +27,8 @@ Gio._promisify(GdkPixbuf.Pixbuf, 'new_from_stream_async');
 
 // The box a picture row has to fit in, in logical pixels. The macOS menu uses the same one.
 const PICTURE_MAX = [340, 40];
+// Opens and closes the menu from any window.
+const SHORTCUT = '<Control><Alt>v';
 // The number of the key that is P on a US keyboard.
 const P_KEY_CODE = 33;
 
@@ -43,6 +48,49 @@ function isP(event) {
 function report(error) {
     if (!(error instanceof GLib.Error))
         logError(error, 'clio');
+}
+
+// A key combination that works whatever window has the keyboard. While it is held here, no
+// application gets it.
+class Shortcut {
+    constructor(accelerator, onPress) {
+        this._accelerator = accelerator;
+        this._action = Meta.KeyBindingAction.NONE;
+        this._pressedId = global.display.connect('accelerator-activated', (_display, action) => {
+            if (action === this._action)
+                onPress();
+        });
+    }
+
+    hold() {
+        if (this._action !== Meta.KeyBindingAction.NONE)
+            return;
+        // Without this flag a held key would open and close the menu again and again.
+        this._action = global.display.grab_accelerator(
+            this._accelerator, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT);
+        if (this._action === Meta.KeyBindingAction.NONE) {
+            console.warn(`clio cannot use ${this._accelerator}: something else has it`);
+            return;
+        }
+        // Where the Shell's own shortcuts for top bar menus work: also in the overview, and
+        // while a menu is open, but not over a dialog or on the lock screen.
+        Main.wm.allowKeybinding(Meta.external_binding_name_for_action(this._action),
+            Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW | Shell.ActionMode.POPUP);
+    }
+
+    release() {
+        if (this._action === Meta.KeyBindingAction.NONE)
+            return;
+        Main.wm.allowKeybinding(Meta.external_binding_name_for_action(this._action),
+            Shell.ActionMode.NONE);
+        global.display.ungrab_accelerator(this._action);
+        this._action = Meta.KeyBindingAction.NONE;
+    }
+
+    destroy() {
+        this.release();
+        global.display.disconnect(this._pressedId);
+    }
 }
 
 // One item of the history. A text row shows its label, an image row its picture.
@@ -235,6 +283,13 @@ class ClioIndicator extends PanelMenu.Button {
         });
     }
 
+    // For the shortcut. The top bar is hidden under a window that fills the screen, and the menu
+    // then has no icon to open from.
+    toggle() {
+        if (this.mapped)
+            this.menu.toggle();
+    }
+
     // The keyboard is on the row that the pointer rests on, or that the arrow keys moved to.
     // What is typed there is still meant for the search box.
     _typeAhead(event) {
@@ -351,8 +406,14 @@ export default class ClioExtension extends Extension {
         Main.panel.addToStatusArea(this.uuid, this._indicator);
         this._indicator.focusSearchOnOpen();
 
+        this._shortcut = new Shortcut(SHORTCUT, () => this._indicator.toggle());
         this._presence = new Presence(socketPath(), present => {
             this._indicator.visible = present;
+            // Without clio there is no menu to open, and the keys are for the applications.
+            if (present)
+                this._shortcut.hold();
+            else
+                this._shortcut.release();
         });
         this._presence.start();
     }
@@ -362,6 +423,8 @@ export default class ClioExtension extends Extension {
         // Closing the connection brings clio's own tray icon back.
         this._presence.destroy();
         this._presence = null;
+        this._shortcut.destroy();
+        this._shortcut = null;
         this._client.destroy();
         this._client = null;
         this._indicator.destroy();

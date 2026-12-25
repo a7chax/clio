@@ -75,8 +75,8 @@ Description: clipboard history in the GNOME tray
  .
  The package includes the clio Shell extension for GNOME Shell 50. With it
  turned on, the menu has a search box for the text history, picture rows
- for images, and Alt+BackSpace and Alt+P to delete and pin the selected
- item. Turn it on after the next login with
+ for images, Alt+BackSpace and Alt+P to delete and pin the selected item,
+ and Ctrl+Alt+V to open it from any window. Turn it on after the next login with
  "gnome-extensions enable clio@a7chax.github.io".
  .
  Without the clio extension the menu is the plain list, which requires an
@@ -102,8 +102,9 @@ To start at login without systemd:
   clio autostart on
 
 On GNOME Shell 50, the clio Shell extension gives the menu a search box,
-picture rows, and keys to delete and pin. GNOME Shell finds a new extension
-only at login, so log out and in, then turn it on:
+picture rows, keys to delete and pin, and a shortcut that opens it,
+Ctrl+Alt+V. GNOME Shell finds a new extension only at login, so log out and
+in, then turn it on:
   gnome-extensions enable clio@a7chax.github.io
 
 Until then, and on other desktops, clio uses the plain tray menu.

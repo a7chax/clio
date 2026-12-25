@@ -1,7 +1,7 @@
 {
     "uuid": "clio@a7chax.github.io",
     "name": "clio",
-    "description": "The clio clipboard history in the top bar, with a search box, pictures of copied images, and keys to pin and delete items. This extension only draws the menu: the clio app must be installed and running, and it is clio that reads the clipboard and stores the history.",
+    "description": "The clio clipboard history in the top bar, with a search box, pictures of copied images, keys to pin and delete items, and a shortcut, Ctrl+Alt+V, that opens it. This extension only draws the menu: the clio app must be installed and running, and it is clio that reads the clipboard and stores the history.",
     "shell-version": ["50"],
     "url": "https://github.com/a7chax/clio"
 }

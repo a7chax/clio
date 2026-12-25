@@ -136,6 +136,7 @@ On GNOME Shell 50, the clio Shell extension draws the menu in place of the plain
 - a search box at the top, which searches the text of the whole history
 - image rows shown as pictures
 - keys that delete and pin the highlighted row while the menu stays open
+- a shortcut, Ctrl+Alt+V, that opens the menu from any window
 - a menu that opens at once on a single click
 
 The extension is in [`gnome-extension/`](gnome-extension/) and its id is `clio@a7chax.github.io`. `install.sh` installs it and turns it on for the next login, unless you pass `--no-extension` or had turned it off before. A `.deb` built from this tree installs it in `/usr/share/gnome-shell/extensions/` and cannot turn it on. The `.deb` of release 0.1.2 does not contain it. The Flatpak and `cargo install` do not install it. It does not load on other GNOME versions, because its `metadata.json` lists GNOME Shell 50 only. All of these keep the plain tray menu.
@@ -166,7 +167,12 @@ A row is highlighted when the arrow keys move to it or the pointer moves over it
 
 With nothing typed, ← and → on a highlighted row switch to the menu of the neighbouring top bar icon, as in other GNOME menus.
 
-There is no shortcut that opens the menu. Open it with a click on the icon.
+Ctrl+Alt+V opens the menu from any window, and closes it again. It means Ctrl, Alt and the key that types v, also with Caps Lock on. On a layout without Latin letters, such as Russian, it is the key in the place of V on a US keyboard.
+
+- The shortcut is fixed; there is no setting for it.
+- While clio is running, Ctrl+Alt+V no longer reaches the app in front. Some apps use it themselves: in JetBrains IDEs it is "Introduce Variable". When clio is not running, or the extension is off, the app gets it again.
+- If another program already holds Ctrl+Alt+V for the whole desktop, clio leaves it alone and writes a line to the GNOME Shell log. The icon still opens the menu.
+- It does nothing while the top bar is hidden, as under a fullscreen window, or while the screen is locked.
 
 Below the history the menu has the rows of the plain menu: **Pause capture**, which reads **Resume capture** while capture is paused, **Launch at startup**, **Settings…**, **Clear history** and **Quit**. **Launch at startup** has a check mark at the right end of its row while it is on. A capture problem that clio reports is shown in a `⚠` row under the history. An image row whose thumbnail file is missing or cannot be read shows its `Image · 2.8 KiB` text instead of a picture. For a screen reader, the name of a pinned row begins with "Pinned:", and **Launch at startup** has the checked state while it is on; this was read from inside the test Shell, and no screen reader was run.
 
@@ -188,7 +194,8 @@ What has been checked so far:
 
 - A test script opened and operated the menu in a throwaway headless GNOME Shell 50.1 (see [Development](#development)). This covers search, the keys, the pointer and the rows below the history. The clio in that test has no clipboard and refuses every copy.
 - In a logged-in session (GNOME Shell 50.1 on Ubuntu 26.04, Wayland, 25 December 2026): the extension loaded at login and showed the only clio icon, the menu opened with the search box focused, a pinned row and picture rows, and a click on a text row put that text on the clipboard. The GNOME picture at the top of this page is from that session. The clicks were sent by a script, with sample items in the history.
-- Nothing else has been checked in a logged-in session yet. That includes typing a search, Return, the arrow keys, Alt+BackSpace, Alt+P, copying a picture row, the rows below the history, the lock screen, and turning the extension off.
+- Ctrl+Alt+V has been checked only in the headless test Shell. That includes one run by hand with a GTK window in front: the window did not get the keys while clio was running, and got them after clio quit.
+- Nothing else has been checked in a logged-in session yet. That includes Ctrl+Alt+V, typing a search, Return, the arrow keys, Alt+BackSpace, Alt+P, copying a picture row, the rows below the history, the lock screen, and turning the extension off.
 
 ### From source
 
@@ -243,7 +250,7 @@ After ⌥⌫ or ⌥P, select an item again before the next one. ⌥P needs a key
 
 ⇧⌘V no longer reaches the app in front, where it often means "paste without formatting". If another clipboard manager uses the same shortcut, change one of them.
 
-On GNOME 50 with the clio Shell extension, Alt+BackSpace or Alt+Delete deletes the highlighted item and Alt+P pins or unpins it. The full list is under [GNOME Shell extension](#gnome-shell-extension). Linux has no shortcut that opens the menu.
+On GNOME 50 with the clio Shell extension, Ctrl+Alt+V opens or closes the menu, Alt+BackSpace or Alt+Delete deletes the highlighted item and Alt+P pins or unpins it. The full list is under [GNOME Shell extension](#gnome-shell-extension). Without the extension, Linux has no shortcut that opens the menu.
 
 ## Commands
 
@@ -295,7 +302,7 @@ On Linux:
 - GNOME Shell 50.1 on Wayland does not expose the data-control clipboard protocol on this machine, so `wl-clipboard-rs` and `wl-paste --watch` cannot be used.
 - Capture uses `arboard` through the XWayland clipboard bridge with a 350 ms poll. Text and PNG images are read and written from one dedicated thread, so the resident process remains the only clipboard writer.
 - The tray uses `tray-icon`'s pure-Rust `ksni` backend. GTK is not linked.
-- On GNOME Shell 50 with the clio Shell extension turned on, the extension draws the menu. It asks the resident process for the rows over the socket and sends back what you choose. It does not read the clipboard or open the database. The resident process waits half a second after it starts before it makes its own tray icon. If the extension has connected by then, it makes none; if the extension connects later, it hides the icon. It makes or shows the icon when the connection ends.
+- On GNOME Shell 50 with the clio Shell extension turned on, the extension draws the menu. It asks the resident process for the rows over the socket and sends back what you choose. It does not read the clipboard or open the database. It also holds the Ctrl+Alt+V shortcut while it is connected. The resident process waits half a second after it starts before it makes its own tray icon. If the extension has connected by then, it makes none; if the extension connects later, it hides the icon. It makes or shows the icon when the connection ends.
 
 On macOS:
 
@@ -337,7 +344,7 @@ cp -a ~/.local/share/clio/blobs /tmp/clio-blobs
 
 ## Limitations
 
-- No popup window, and no shortcut that opens the menu on Linux.
+- No popup window. On Linux, the shortcut that opens the menu needs the clio Shell extension on GNOME 50, and it cannot be changed.
 - On GNOME, search, picture rows, and the keys to delete and pin need the clio Shell extension on GNOME 50. The Flatpak, other GNOME versions, and setups without the extension keep the plain list.
 - The clio Shell extension lists GNOME Shell 50 only and needs a log-out and log-in after it is installed. On another GNOME version it does not load, and the plain tray menu is used.
 - Search ignores case for the letters A to Z only, and does not find images. macOS does not pass Command shortcuts such as Cmd+A and Cmd+V to a search box in a menu.

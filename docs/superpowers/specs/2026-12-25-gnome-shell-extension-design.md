@@ -2,6 +2,8 @@
 
 Status: approved by the owner on 2026-12-25.
 
+> **Update (2026-12-25).** The owner then asked for a shortcut. The extension now opens and closes the menu with Ctrl+Alt+V, held only while it is connected to clio. That replaces the lines below that rule out a global shortcut on Linux. Without the extension there still is none, and there is still no auto-paste.
+
 ## Intent
 
 Make the GNOME tray menu behave like the macOS menu: a search box at the top, image rows shown as pictures, and keys that delete and pin the highlighted row while the menu stays open. Everything stays in the tray. There is no new window, and no global shortcut.
