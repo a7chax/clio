@@ -22,8 +22,8 @@ It is not CopyQ, GPaste, or Pano. Those offer many entries, scripting, or a full
 
 ## Launch assets required first
 
-1. A real screenshot of the open tray menu. Present for macOS: `assets/macos-menu.png`, drawn by the running menu with sample items. Missing for GNOME, so do not launch in GNOME communities yet. The GNOME screenshot must show the menu that the post promotes: the plain tray menu for a post about the plain menu, the clio Shell extension's menu for a post that mentions search, picture rows or the keys. It must be taken in a logged-in session. The pictures that `gnome-extension/tests/shell-smoke.sh` writes come from a headless test Shell and do not count. Ideally also a 10–15 second GIF: copy text, open tray, click item, paste.
-2. The owner's login check of the clio Shell extension, passed. So far the extension's menu has only run in a headless test Shell, and a copy from it to the clipboard has never been seen. Do not promote that menu until the owner has installed it, logged out and in, gone through the checklist, and copied an item from the menu.
+1. A real screenshot of the open tray menu. Present for macOS: `assets/macos-menu.png`, drawn by the running menu with sample items. Present for the clio Shell extension's menu on GNOME: `assets/gnome-menu.png`, taken on 25 December 2026 in a logged-in GNOME Shell 50.1 session with sample items. Missing for the plain GNOME tray menu, so a post about the plain menu, for Flatpak users for example, still needs its own picture. The GNOME screenshot must show the menu that the post promotes: the plain tray menu for a post about the plain menu, the clio Shell extension's menu for a post that mentions search, picture rows or the keys. It must be taken in a logged-in session. The pictures that `gnome-extension/tests/shell-smoke.sh` writes come from a headless test Shell and do not count. Still missing: a 10–15 second GIF: copy text, open tray, click item, paste.
+2. The owner's login check of the clio Shell extension, passed. Seen so far in a logged-in GNOME Shell 50.1 session, on 25 December 2026: the extension loads at login and shows the only clio icon, the menu opens with the search box, a pinned row and picture rows, and a click on a text row puts that text on the clipboard. The clicks were sent by a script. Not yet checked there: typing a search, Return, the arrow keys, Alt+BackSpace, Alt+P, a picture row, the lock screen, and turning the extension off. Do not promote the menu until the owner has gone through those by hand.
 3. A README that opens with the product problem, not the stack. Already present.
 4. A working install path for the audience you address: `.deb` and a sideloadable Flatpak bundle now. Flathub is blocked while the app is tray-only. The `.deb` of `v0.1.2` does not contain the clio Shell extension, so a post that mentions the extension needs a later release, or must send readers to `install.sh`.
 5. A tagged release with the `.deb` attached. Present: `v0.1.2`, for Linux only. It was built before the clio Shell extension existed and does not contain it. The extension is in packages built from the current tree and will be in the releases after `v0.1.2`. The macOS version is not in a release yet.
@@ -64,6 +64,20 @@ Not posted. The author posts it under their own account, and adapts it to each c
 > Limits: you have to build it yourself with `./install.sh`, because there is no notarized download. History is stored unencrypted. It does not paste for you, and search does not find images.
 >
 > MIT licensed: https://github.com/a7chax/clio. I would like to hear about anything it fails to capture.
+
+## Draft: GNOME announcement
+
+Not posted. The author posts it under their own account, adapts it to each community, and attaches `assets/gnome-menu.png`. Do not post it before the owner's login check under "Launch assets required first" has passed. It sends readers to `install.sh`, because the `v0.1.2` download does not contain the extension.
+
+> I wrote clio, a small clipboard history for the GNOME top bar, in Rust.
+>
+> It keeps the last ten things you copied, text and images, in a tray menu. Clicking one copies it back. You can pin items, pause capture and clear the history from the same menu. Everything stays in a SQLite file on your disk: no account, no network, no telemetry.
+>
+> With the clio Shell extension on GNOME 50, the menu also has a search box for your whole text history, shows copied images as pictures, and Alt+BackSpace and Alt+P delete and pin the highlighted row. Without the extension, and in the Flatpak, the menu is the plain list.
+>
+> Limits: capture goes through XWayland with a 350 ms poll, because GNOME exposes no data-control protocol, so it is not Wayland-native. There is no global shortcut and no auto-paste. History is stored unencrypted. Search does not find images. The extension is for GNOME Shell 50 only, and you get it by building from source with `./install.sh`; the 0.1.2 `.deb` and the Flatpak do not contain it.
+>
+> MIT licensed: https://github.com/a7chax/clio. I would like to hear where capture misses something, and how the extension behaves on your setup.
 
 ## Metrics that matter
 

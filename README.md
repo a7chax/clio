@@ -10,10 +10,22 @@ The clipboard holds one thing at a time. Copy a link, then a command, then a pho
 
 It handles text and screenshots, stays out of the way, and never sends anything off your machine. There is no account, no cloud, and no separate app window to manage. It sits in the tray like a menu: open it, pick what you need, and get back to work.
 
-<p align="center">
-  <img src="assets/macos-menu.png" width="368" alt="The clio menu on macOS: a search box, two copied images, six copied texts, and the menu commands">
-  <br><sub>The menu on macOS. On GNOME the plain tray menu shows the same list without the search box and the pictures; the clio Shell extension on GNOME 50 adds both.</sub>
-</p>
+<table align="center">
+  <tr>
+    <th>macOS</th>
+    <th>GNOME 50, with the clio Shell extension</th>
+  </tr>
+  <tr>
+    <td align="center" valign="top">
+      <img src="assets/macos-menu.png" width="340" alt="The clio menu on macOS: a search box, two copied images, six copied texts, and the menu commands">
+    </td>
+    <td align="center" valign="top">
+      <img src="assets/gnome-menu.png" width="380" alt="The clio menu on GNOME 50 with the clio Shell extension: a search box, a pinned text marked with a star, two copied images, five copied texts, and the menu commands">
+    </td>
+  </tr>
+</table>
+
+<p align="center"><sub>Both pictures show the running menu with sample items. On GNOME without the extension, the plain tray menu shows the same list without the search box and the pictures.</sub></p>
 
 ## Why clio
 
@@ -172,7 +184,11 @@ gnome-extensions disable clio@a7chax.github.io
 
 The extension is JavaScript that runs inside GNOME Shell. It only draws the menu and asks clio for the rows; clio still does all the clipboard and history work.
 
-What has been checked so far: the menu was opened and operated by a test script in a throwaway headless GNOME Shell 50.1 (see [Development](#development)). It has not yet been checked in a logged-in session by the owner. Copying an item from the extension's menu to the clipboard has not been seen at all, because the clio in that test has no clipboard and refuses every copy.
+What has been checked so far:
+
+- A test script opened and operated the menu in a throwaway headless GNOME Shell 50.1 (see [Development](#development)). This covers search, the keys, the pointer and the rows below the history. The clio in that test has no clipboard and refuses every copy.
+- In a logged-in session (GNOME Shell 50.1 on Ubuntu 26.04, Wayland, 25 December 2026): the extension loaded at login and showed the only clio icon, the menu opened with the search box focused, a pinned row and picture rows, and a click on a text row put that text on the clipboard. The GNOME picture at the top of this page is from that session. The clicks were sent by a script, with sample items in the history.
+- Not yet checked in a logged-in session: typing a search, Return, the arrow keys, Alt+BackSpace, Alt+P, copying a picture row, the lock screen, and turning the extension off.
 
 ### From source
 
@@ -353,4 +369,4 @@ The two scripts in `gnome-extension/tests/` test the clio Shell extension. Both 
 
 The Shell of the smoke test is fully separated from the session it is started from. It gets a clean environment with `HOME` and every `XDG_*` directory in one temp directory, its own D-Bus session bus, a second private bus in place of the system bus, settings in a file in the temp directory instead of dconf, and no Xwayland. The extension is installed there as a system extension, as the `.deb` installs it, with installing of extensions turned off, so that this Shell does not ask extensions.gnome.org about updates. Start a test Shell only through this script: with the real system bus, a second GNOME Shell registers itself as the session of the person logged in.
 
-The tray-only build was verified on GNOME Shell 50.1 with Wayland and XWayland. The clio Shell extension's menu was exercised by `shell-smoke.sh` on GNOME Shell 50.1, in that headless Shell only. It has not yet been checked in a logged-in session by the owner. Copying an item from the extension's menu to the clipboard has not been seen at all: the clio of the smoke test has no display, so it has no clipboard and refuses every copy. The storage and configuration tests pass without a desktop session. The macOS clipboard tests need a logged-in Mac session and use private pasteboards, so they do not touch your clipboard.
+The tray-only build was verified on GNOME Shell 50.1 with Wayland and XWayland. The clio Shell extension's menu was exercised by `shell-smoke.sh` on GNOME Shell 50.1, in that headless Shell. The clio of the smoke test has no display, so it has no clipboard and refuses every copy. In a logged-in GNOME Shell 50.1 session, loading at login, the single icon, opening the menu, and a click on a text row reaching the clipboard were seen once, with clicks sent by a script; search and the keys have not been checked there. The storage and configuration tests pass without a desktop session. The macOS clipboard tests need a logged-in Mac session and use private pasteboards, so they do not touch your clipboard.
