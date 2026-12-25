@@ -25,7 +25,10 @@
       <li>Launch at startup, clear history, and quit from the same menu</li>
     </ul>
     <p>
-      The native tray menu does not support search or thumbnails. Capture on
+      This Flatpak shows the plain tray menu, which has no search and no
+      thumbnails. On GNOME 50 the clio Shell extension adds them, but a
+      Flatpak cannot install a Shell extension. The install script installs
+      it, and so will the Debian package in releases after 0.1.2. Capture on
       GNOME Wayland uses the XWayland clipboard bridge because the
       data-control protocol is unavailable.
     </p>

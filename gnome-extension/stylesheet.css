@@ -1,0 +1,16 @@
+/* The menu keeps one width while the rows change with the search. A label of 66 characters, the
+   longest that clio makes, usually fits; a wider one ends in an ellipsis. */
+.clio-menu {
+    width: 36em;
+}
+
+/* The magnifying glass in the search box. Without a size, an icon is drawn at 48 pixels. */
+.clio-search StIcon {
+    icon-size: 1.091em;
+    padding: 0 4px;
+}
+
+/* The column of the pin mark. Rows without the mark keep it, so all labels line up. */
+.clio-star {
+    width: 1.091em;
+}

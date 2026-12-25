@@ -70,6 +70,30 @@ done
 rm -f "$HOME/.config/systemd/user/clio.service"
 rm -f "$HOME/.config/autostart/clio.desktop"
 
+# The GNOME Shell extension. Nothing in this block runs on macOS.
+if [ "$(uname -s)" != Darwin ]; then
+    EXT_ID="clio@a7chax.github.io"
+    if command -v gnome-extensions >/dev/null 2>&1; then
+        gnome-extensions disable "$EXT_ID" >/dev/null 2>&1 || true
+    fi
+    # "disable" fails when GNOME Shell does not know the extension, and when it works it
+    # adds the id to the disabled list. Leave the id in neither list.
+    if command -v gsettings >/dev/null 2>&1; then
+        for key in enabled-extensions disabled-extensions; do
+            list="$(gsettings get org.gnome.shell "$key" 2>/dev/null || true)"
+            case "$list" in
+                *"'$EXT_ID'"*)
+                    list="${list//"'$EXT_ID', "/}"
+                    list="${list//", '$EXT_ID'"/}"
+                    list="${list//"'$EXT_ID'"/}"
+                    gsettings set org.gnome.shell "$key" "$list" 2>/dev/null || true
+                    ;;
+            esac
+        done
+    fi
+    rm -rf "${XDG_DATA_HOME:-$HOME/.local/share}/gnome-shell/extensions/$EXT_ID"
+fi
+
 if command -v systemctl >/dev/null 2>&1; then
     systemctl --user daemon-reload 2>/dev/null || true
 fi

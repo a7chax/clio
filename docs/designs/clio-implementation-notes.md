@@ -68,3 +68,9 @@ Measured on macOS 27.3, Apple silicon, release build, with `footprint` and `vmma
 | Capture while the menu is open | menu stays open; the item appears the next time it opens |
 | Clipboard permission prompt | not tested |
 | Icon when `Clio.app` is opened and the process then calls `exec` | never appears; without `exec` it does |
+
+## GNOME Shell extension (2026-12-25)
+
+A decision, not a measurement. On 2026-12-25 the owner reversed the earlier rejection of a GNOME Shell extension (`clio.md`, "GNOME Shell extension indicator: Rejected"). On GNOME Shell 50 a clio Shell extension now draws the menu with a search box and thumbnails, which is the last item under "Open" above. The design is in [`../superpowers/specs/2026-12-25-gnome-shell-extension-design.md`](../superpowers/specs/2026-12-25-gnome-shell-extension-design.md).
+
+The Linux figures under "Resource use" were measured before the extension. The extension runs inside GNOME Shell, so its memory is not part of clio's figure.

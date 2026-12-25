@@ -5,8 +5,14 @@ use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
+#[cfg(not(target_os = "macos"))]
+use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+#[cfg(not(target_os = "macos"))]
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
+#[cfg(not(target_os = "macos"))]
+use std::time::{Duration, Instant};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub struct WatcherHealth {
@@ -38,6 +44,10 @@ pub struct AppState {
     pub resumed: AtomicBool,
     pub copy_tx: Mutex<Option<std::sync::mpsc::Sender<crate::capture::CopyCmd>>>,
     pub main_tx: Mutex<Option<std::sync::mpsc::Sender<crate::tray::MainCmd>>>,
+    /// How many Shell extensions are connected. While one is, it shows the menu and the tray icon
+    /// is hidden.
+    #[cfg(not(target_os = "macos"))]
+    pub attached: AtomicUsize,
 }
 
 impl AppState {
@@ -50,6 +60,8 @@ impl AppState {
             resumed: AtomicBool::new(false),
             copy_tx: Mutex::new(None),
             main_tx: Mutex::new(None),
+            #[cfg(not(target_os = "macos"))]
+            attached: AtomicUsize::new(0),
         }
     }
 
@@ -103,10 +115,6 @@ pub fn run() -> anyhow::Result<()> {
 
     let (main_tx, main_rx) = std::sync::mpsc::channel();
     *state.main_tx.lock().unwrap() = Some(main_tx);
-    #[cfg(not(target_os = "macos"))]
-    if let Err(err) = crate::tray::start(&state) {
-        log::warn!("tray unavailable: {err}");
-    }
 
     let ipc_state = state.clone();
     std::thread::Builder::new()
@@ -118,15 +126,64 @@ pub fn run() -> anyhow::Result<()> {
     #[cfg(target_os = "macos")]
     crate::macos::run(state.clone(), main_rx)?;
     #[cfg(not(target_os = "macos"))]
-    while let Ok(cmd) = main_rx.recv() {
-        match cmd {
-            crate::tray::MainCmd::Refresh => crate::tray::rebuild(&state),
-            crate::tray::MainCmd::Quit => break,
+    {
+        // The tray icon is not made here. The socket is open by now, and whoever attaches in the
+        // grace period keeps clio from ever making one.
+        let grace_ends = Instant::now() + ATTACH_GRACE;
+        let mut grace_over = false;
+        while let Some(cmd) = next_command(&main_rx, grace_ends, &mut grace_over) {
+            match cmd {
+                crate::tray::MainCmd::Refresh => {
+                    let attached = state.attached.load(Ordering::SeqCst) > 0;
+                    crate::tray::sync_icon(&state, attached, grace_over);
+                }
+                crate::tray::MainCmd::Quit => break,
+            }
         }
     }
 
     shutdown(&state);
     Ok(())
+}
+
+/// How long a GNOME Shell extension has to attach to a clio that has just started, before clio
+/// makes its own tray icon.
+///
+/// At a login the Shell runs first, and the extension attaches when clio's socket appears. A
+/// tray icon made before that shows next to the extension's icon until it is hidden, and the
+/// AppIndicator extension logs an error for each row of a menu that it was still loading when
+/// the icon went.
+///
+/// In a headless GNOME Shell 50.1 the extension was attached 10 to 13 ms after the socket was
+/// bound. Half a second is far more than that, and it covers the extension's second try, 250 ms
+/// after a first one that failed. The cost is that a clio without an extension shows its tray
+/// icon half a second later. An extension that takes longer still attaches: the tray icon then
+/// shows until it does.
+#[cfg(not(target_os = "macos"))]
+const ATTACH_GRACE: Duration = Duration::from_millis(500);
+
+/// Waits for the next command of the main loop. The end of the grace period counts as a refresh:
+/// it is when the tray icon is made, if no extension came. `grace_over` is set once that end has
+/// passed. Returns `None` when no command can come any more.
+#[cfg(not(target_os = "macos"))]
+fn next_command(
+    commands: &Receiver<crate::tray::MainCmd>,
+    grace_ends: Instant,
+    grace_over: &mut bool,
+) -> Option<crate::tray::MainCmd> {
+    let cmd = if *grace_over {
+        commands.recv().ok()?
+    } else {
+        // With no time left this still returns a timeout, unless a command is waiting. So the
+        // refresh at the end is not lost when a command came just before it.
+        match commands.recv_timeout(grace_ends.saturating_duration_since(Instant::now())) {
+            Ok(cmd) => cmd,
+            Err(RecvTimeoutError::Timeout) => crate::tray::MainCmd::Refresh,
+            Err(RecvTimeoutError::Disconnected) => return None,
+        }
+    };
+    *grace_over = *grace_over || Instant::now() >= grace_ends;
+    Some(cmd)
 }
 
 pub fn shutdown(state: &AppState) {
@@ -168,7 +225,10 @@ fn serve(listener: UnixListener, state: Arc<AppState>) {
     }
 }
 
-fn handle_connection(mut stream: UnixStream, state: Arc<AppState>) -> anyhow::Result<()> {
+pub(crate) fn handle_connection(
+    mut stream: UnixStream,
+    state: Arc<AppState>,
+) -> anyhow::Result<()> {
     let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(5)));
     let mut reader = BufReader::new(stream.try_clone()?);
     let mut line = String::new();
@@ -177,6 +237,10 @@ fn handle_connection(mut stream: UnixStream, state: Arc<AppState>) -> anyhow::Re
         return Ok(());
     }
     let request: Request = serde_json::from_str(line.trim())?;
+    #[cfg(not(target_os = "macos"))]
+    if request.op == "attach" {
+        return crate::extension::attach(request.id, stream, reader, state);
+    }
     let response = handle_request(request, &state);
     let mut payload = serde_json::to_vec(&response)?;
     payload.push(b'\n');
@@ -185,7 +249,7 @@ fn handle_connection(mut stream: UnixStream, state: Arc<AppState>) -> anyhow::Re
     Ok(())
 }
 
-fn handle_request(request: Request, state: &Arc<AppState>) -> Response {
+pub(crate) fn handle_request(request: Request, state: &Arc<AppState>) -> Response {
     let id = request.id;
     let result: anyhow::Result<Value> = (|| match request.op.as_str() {
         "status" => Ok(serde_json::to_value(status_payload(state))?),
@@ -272,6 +336,19 @@ fn handle_request(request: Request, state: &Arc<AppState>) -> Response {
             }
             Ok(Value::Null)
         }
+        #[cfg(not(target_os = "macos"))]
+        "menu" => crate::extension::menu(state, request.arg.as_deref().unwrap_or("")),
+        #[cfg(not(target_os = "macos"))]
+        "autostart" => {
+            let enabled = crate::cli::toggle_autostart(&state.paths)?;
+            crate::tray::sync_async(state);
+            Ok(json!(enabled))
+        }
+        #[cfg(not(target_os = "macos"))]
+        "settings" => {
+            crate::cli::open_settings(&state.paths)?;
+            Ok(Value::Null)
+        }
         other => anyhow::bail!("unknown operation {other}"),
     })();
 
@@ -308,5 +385,91 @@ fn status_payload(state: &Arc<AppState>) -> StatusPayload {
         db_path: state.paths.db_file.display().to_string(),
         config_path: state.paths.config_file.display().to_string(),
         socket: state.paths.socket.display().to_string(),
+    }
+}
+
+#[cfg(all(test, not(target_os = "macos")))]
+mod tests {
+    use super::*;
+    use crate::tray::MainCmd;
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn the_end_of_the_grace_period_is_a_refresh() {
+        let (_tx, rx) = mpsc::channel();
+        let started = Instant::now();
+        let grace_ends = started + Duration::from_millis(40);
+        let mut grace_over = false;
+
+        let cmd = next_command(&rx, grace_ends, &mut grace_over);
+        assert!(matches!(cmd, Some(MainCmd::Refresh)), "{cmd:?}");
+        assert!(grace_over);
+        assert!(started.elapsed() >= Duration::from_millis(40));
+    }
+
+    #[test]
+    fn a_command_in_the_grace_period_is_not_held_back() {
+        let (tx, rx) = mpsc::channel();
+        let grace_ends = Instant::now() + Duration::from_secs(60);
+        let mut grace_over = false;
+
+        tx.send(MainCmd::Refresh).unwrap();
+        tx.send(MainCmd::Quit).unwrap();
+        let cmd = next_command(&rx, grace_ends, &mut grace_over);
+        assert!(matches!(cmd, Some(MainCmd::Refresh)), "{cmd:?}");
+        let cmd = next_command(&rx, grace_ends, &mut grace_over);
+        assert!(matches!(cmd, Some(MainCmd::Quit)), "{cmd:?}");
+        assert!(!grace_over);
+    }
+
+    /// A refresh that comes just before the end must not be taken for the one at the end, or a
+    /// clio without an extension would wait for its tray icon until something else changes.
+    #[test]
+    fn the_grace_period_ends_once_whatever_came_before() {
+        let (tx, rx) = mpsc::channel();
+        let grace_ends = Instant::now() + Duration::from_millis(40);
+        let mut grace_over = false;
+
+        tx.send(MainCmd::Refresh).unwrap();
+        let cmd = next_command(&rx, grace_ends, &mut grace_over);
+        assert!(matches!(cmd, Some(MainCmd::Refresh)), "{cmd:?}");
+        assert!(!grace_over);
+
+        let cmd = next_command(&rx, grace_ends, &mut grace_over);
+        assert!(matches!(cmd, Some(MainCmd::Refresh)), "{cmd:?}");
+        assert!(grace_over);
+        assert!(Instant::now() >= grace_ends);
+
+        // From then on it only waits for commands.
+        let sender = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(60));
+            tx.send(MainCmd::Quit).unwrap();
+        });
+        let cmd = next_command(&rx, grace_ends, &mut grace_over);
+        assert!(matches!(cmd, Some(MainCmd::Quit)), "{cmd:?}");
+        assert!(grace_over);
+        sender.join().unwrap();
+    }
+
+    #[test]
+    fn a_command_after_the_grace_period_finds_it_over() {
+        let (tx, rx) = mpsc::channel();
+        let grace_ends = Instant::now();
+        let mut grace_over = false;
+
+        tx.send(MainCmd::Refresh).unwrap();
+        let cmd = next_command(&rx, grace_ends, &mut grace_over);
+        assert!(matches!(cmd, Some(MainCmd::Refresh)), "{cmd:?}");
+        assert!(grace_over);
+    }
+
+    #[test]
+    fn the_loop_ends_when_nothing_can_send_a_command() {
+        let (tx, rx) = mpsc::channel::<MainCmd>();
+        drop(tx);
+        let grace_ends = Instant::now() + Duration::from_secs(60);
+        assert!(next_command(&rx, grace_ends, &mut false).is_none());
+        assert!(next_command(&rx, grace_ends, &mut true).is_none());
     }
 }
