@@ -12,7 +12,7 @@ It handles text and screenshots, stays out of the way, and never sends anything 
 
 <p align="center">
   <img src="assets/macos-menu.png" width="368" alt="The clio menu on macOS: a search box, two copied images, six copied texts, and the menu commands">
-  <br><sub>The menu on macOS. The GNOME menu shows the same list without the search box and the pictures.</sub>
+  <br><sub>The menu on macOS. On GNOME the plain tray menu shows the same list without the search box and the pictures; the clio Shell extension on GNOME 50 adds both.</sub>
 </p>
 
 ## Why clio
@@ -21,7 +21,7 @@ It handles text and screenshots, stays out of the way, and never sends anything 
 - **Keep the important ones.** Pin a snippet, address, or command so cleanup does not remove it.
 - **Works with screenshots.** Copying an image stores it as an image, not a broken text entry.
 - **Private by default.** No network calls, no telemetry, no sync. Your history is a local SQLite file.
-- **Tiny footprint.** On Linux the release binary is about 9 MB and idles around 9 MB of memory. On macOS it is about 5 MB and uses about 9 MB after starting and about 16 MB once the menu has been opened.
+- **Tiny footprint.** On Linux the release binary is about 9 MB and idles around 9 MB of memory. This was measured before the clio Shell extension existed; the extension runs inside GNOME Shell, so its memory is not part of clio's figure. On macOS it is about 5 MB and uses about 9 MB after starting and about 16 MB once the menu has been opened.
 - **Easy to stop.** Pause capture before copying a password, or clear history from the same menu.
 
 ## Install
@@ -51,6 +51,8 @@ clio autostart on
 
 The tray icon appears when the `ubuntu-appindicators` GNOME extension is enabled.
 
+A package built from this tree also installs the clio Shell extension for GNOME 50, but a package cannot turn it on for you. The `.deb` of release 0.1.2 was built before the extension existed and does not contain it; releases after 0.1.2 will. See [GNOME Shell extension](#gnome-shell-extension).
+
 ### Flatpak bundle (sideload)
 
 Download `clio_0.1.2.flatpak` from the release, install the runtime once, then install the bundle:
@@ -61,7 +63,7 @@ flatpak install --user ./clio_0.1.2.flatpak
 flatpak run io.github.a7chax.clio
 ```
 
-The bundle is not from Flathub, so updates are manual. Build it yourself with:
+The bundle is not from Flathub, so updates are manual. A Flatpak cannot install a Shell extension, so the Flatpak keeps the plain tray menu, without search and pictures. Build it yourself with:
 
 ```sh
 ./packaging/build-flatpak-bundle.sh
@@ -87,7 +89,24 @@ Requires Rust and a C compiler:
 ./install.sh
 ```
 
-This builds the release binary, installs it under `~/.local`, adds the desktop entry and icon, enables login autostart, and starts the daemon. Use `./install.sh --no-autostart --no-start` to skip those steps.
+This builds the release binary, installs it under `~/.local`, adds the desktop entry, the icon and the systemd user unit file, enables login autostart, and starts the daemon. If clio is already running, the installer stops it and starts it again, so that the new build runs. A clio that the systemd user unit runs is restarted with `systemctl --user restart clio` instead. Any other running clio is left running, on the old build, when the installer's shell has no display (`DISPLAY` is not set), as in an ssh login: a clio started from there could not capture anything. The installer then prints the two commands to run in a terminal on the desktop.
+
+It also copies the clio Shell extension to `~/.local/share/gnome-shell/extensions/clio@a7chax.github.io/`. When `gnome-extensions` is installed and GNOME Shell is version 50, it turns the extension on for the next login. It tries `gnome-extensions enable` first. GNOME Shell refuses that for an extension it has not seen yet, so the installer then writes the id to the list of enabled extensions that GNOME Shell reads at login, and reads the list back to see that the write arrived. The `extension:` line of the summary at the end says what happened:
+
+- **turned on for the next login.** GNOME Shell loads the extension after you log out and in. If GNOME Shell already knew the extension from an earlier install, `gnome-extensions enable` takes effect at once, and the summary still says this.
+- **installed, left turned off.** You had turned the extension off with `gnome-extensions disable`. The files are updated and it stays off.
+- **installed, not turned on**, or **installed, but it could not be turned on.** `gnome-extensions` is missing, GNOME Shell is not version 50, or the write to GNOME Shell's settings did not arrive, as happens without a session bus. The line gives the reason, or the command to run after the next login.
+- **not installed: could not copy it.** The files could not be copied. The installer removes the partial copy and installs the rest of clio.
+
+Until GNOME Shell has loaded the extension, and on other setups, the plain tray menu is used. See [GNOME Shell extension](#gnome-shell-extension).
+
+Options:
+
+| Option | What it does |
+| --- | --- |
+| `--no-autostart` | Does not enable login autostart |
+| `--no-start` | Does not start clio, and leaves a running clio as it is, on the old build |
+| `--no-extension` | Does not copy, update, remove or turn on the Shell extension. A copy from an earlier install stays as it is |
 
 To remove it:
 
@@ -96,12 +115,73 @@ To remove it:
 ./uninstall.sh --purge  # removes history, configuration, and logs too
 ```
 
+`uninstall.sh` also turns the Shell extension off, takes its id out of GNOME Shell's lists of enabled and disabled extensions, and deletes its directory under `~/.local/share/gnome-shell/extensions/`. It does not touch the copy that the `.deb` puts in `/usr/share`.
+
+### GNOME Shell extension
+
+On GNOME Shell 50, the clio Shell extension draws the menu in place of the plain tray menu. It adds what the plain menu cannot hold:
+
+- a search box at the top, which searches the text of the whole history
+- image rows shown as pictures
+- keys that delete and pin the highlighted row while the menu stays open
+- a menu that opens at once on a single click
+
+The extension is in [`gnome-extension/`](gnome-extension/) and its id is `clio@a7chax.github.io`. `install.sh` installs it and turns it on for the next login, unless you pass `--no-extension` or had turned it off before. A `.deb` built from this tree installs it in `/usr/share/gnome-shell/extensions/` and cannot turn it on. The `.deb` of release 0.1.2 does not contain it. The Flatpak and `cargo install` do not install it. It does not load on other GNOME versions, because its `metadata.json` lists GNOME Shell 50 only. All of these keep the plain tray menu.
+
+GNOME Shell looks for new extensions only when a session starts, so log out and in after installing. Do the same after updating clio: until then GNOME Shell keeps running the extension code it has already loaded. If you installed a `.deb` that contains the extension, or the menu is still the plain one after that login, run this once:
+
+```sh
+gnome-extensions enable clio@a7chax.github.io
+```
+
+The search box has the keyboard when the menu opens, and it is empty each time. Keys in the menu:
+
+| Keys | What they do |
+| --- | --- |
+| Typing | Goes to the search box, also while a row is highlighted. So do dead keys and the Compose key |
+| ↑ ↓ | Move between the search box and the rows |
+| ← → Home End | Move the caret in the search box. While a row is highlighted, they do so only when a search is typed |
+| Return, or Enter on the number pad | On a highlighted row, copy it and close the menu. In the search box, copy the top search result and close the menu; with nothing typed, do nothing |
+| Alt+BackSpace or Alt+Delete | Delete the highlighted row |
+| Alt+P | Pin or unpin the highlighted row |
+| Escape | Close the menu |
+
+After a delete or a pin the menu stays open and the highlight stays at the same place in the list, so a second Alt+BackSpace deletes the row that moved up to that place. A key that is held down acts once. These keys need a highlighted row: while the keyboard is in the search box, Alt+P does nothing.
+
+Alt+P is Alt and the key that types p. On a keyboard layout without Latin letters, such as Russian, it is Alt and the key in the place of P on a US keyboard. This was tried with a Russian layout only.
+
+A row is highlighted when the arrow keys move to it or the pointer moves over it. A pointer that only rests on the list does not take the highlight when the rows are listed again, which happens after each typed character and after a delete or a pin. So while you type, the keyboard stays in the search box, and Return copies the top result, not the row under the pointer.
+
+With nothing typed, ← and → on a highlighted row switch to the menu of the neighbouring top bar icon, as in other GNOME menus.
+
+There is no shortcut that opens the menu. Open it with a click on the icon.
+
+Below the history the menu has the rows of the plain menu: **Pause capture**, which reads **Resume capture** while capture is paused, **Launch at startup**, **Settings…**, **Clear history** and **Quit**. **Launch at startup** has a check mark at the right end of its row while it is on. A capture problem that clio reports is shown in a `⚠` row under the history. An image row whose thumbnail file is missing or cannot be read shows its `Image · 2.8 KiB` text instead of a picture. For a screen reader, the name of a pinned row begins with "Pinned:", and **Launch at startup** has the checked state while it is on; this was read from inside the test Shell, and no screen reader was run.
+
+The extension shows its icon only while it is connected to a running clio. When clio is not running, the extension shows no icon and no menu; the icon appears when clio starts. If clio stops while the menu is open, the menu closes. **Quit** stops clio, so the icon goes away.
+
+While the extension is connected to clio, clio shows no tray icon of its own, so the top bar has one clio icon. A clio that the extension connects to within half a second of its start makes no tray icon at all while that connection lasts. Otherwise clio makes its tray icon half a second after it starts, and hides it when the extension connects later. When the connection ends, because the extension is turned off or stops loading, clio shows its tray icon again.
+
+That tray icon and its plain menu are drawn by the AppIndicator extension (`ubuntu-appindicators`), not by GNOME Shell itself. On a GNOME without it, there is no clio icon while the clio extension is off or not loading. clio still records, and the `clio` commands still work.
+
+To go back to the plain menu yourself:
+
+```sh
+gnome-extensions disable clio@a7chax.github.io
+```
+
+The extension is JavaScript that runs inside GNOME Shell. It only draws the menu and asks clio for the rows; clio still does all the clipboard and history work.
+
+What has been checked so far: the menu was opened and operated by a test script in a throwaway headless GNOME Shell 50.1 (see [Development](#development)). It has not yet been checked in a logged-in session by the owner. Copying an item from the extension's menu to the clipboard has not been seen at all, because the clio in that test has no clipboard and refuses every copy.
+
 ### From source
 
 ```sh
 cargo install --path .
 clio start
 ```
+
+This installs the binary only, without the clio Shell extension.
 
 ### Start automatically
 
@@ -122,7 +202,7 @@ systemctl --user enable --now clio
 Open the tray icon. The menu lists ten items: pinned ones first, then the most recent:
 
 - `★` marks a pinned item
-- `Image · 2.8 KiB` marks a copied image; on macOS the row is the picture itself
+- `Image · 2.8 KiB` marks a copied image; on macOS, and on GNOME 50 with the clio Shell extension, the row is the picture itself
 - Clicking an item puts it back on the clipboard
 - **Pause capture** stops recording until you resume
 - **Clear history** deletes all items
@@ -131,7 +211,7 @@ Open the tray icon. The menu lists ten items: pinned ones first, then the most r
 
 Pinned items count toward the ten.
 
-On macOS the menu opens with a search box. Type to search the whole history, not only the ten items shown. Return copies the top result, the arrow keys choose another one, and Escape closes the menu. Search finds text only, in any case, and matches your words in the order you typed them. On GNOME the tray menu cannot hold a search box; use `clio list --query "<words>"` in a terminal.
+On macOS, and on GNOME 50 with the clio Shell extension, the menu opens with a search box. Type to search the whole history, not only the ten items shown. Return copies the top result, the arrow keys choose another one, and Escape closes the menu. Search finds text only, in any case, and matches your words in the order you typed them. The plain GNOME tray menu cannot hold a search box. It is what you get from the Flatpak, on other GNOME versions, and while the extension is off; there, use `clio list --query "<words>"` in a terminal.
 
 Shortcuts on macOS:
 
@@ -146,6 +226,8 @@ Shortcuts on macOS:
 After ⌥⌫ or ⌥P, select an item again before the next one. ⌥P needs a keyboard layout on which it types a character, as US and most Latin layouts do.
 
 ⇧⌘V no longer reaches the app in front, where it often means "paste without formatting". If another clipboard manager uses the same shortcut, change one of them.
+
+On GNOME 50 with the clio Shell extension, Alt+BackSpace or Alt+Delete deletes the highlighted item and Alt+P pins or unpins it. The full list is under [GNOME Shell extension](#gnome-shell-extension). Linux has no shortcut that opens the menu.
 
 ## Commands
 
@@ -197,6 +279,7 @@ On Linux:
 - GNOME Shell 50.1 on Wayland does not expose the data-control clipboard protocol on this machine, so `wl-clipboard-rs` and `wl-paste --watch` cannot be used.
 - Capture uses `arboard` through the XWayland clipboard bridge with a 350 ms poll. Text and PNG images are read and written from one dedicated thread, so the resident process remains the only clipboard writer.
 - The tray uses `tray-icon`'s pure-Rust `ksni` backend. GTK is not linked.
+- On GNOME Shell 50 with the clio Shell extension turned on, the extension draws the menu. It asks the resident process for the rows over the socket and sends back what you choose. It does not read the clipboard or open the database. The resident process waits half a second after it starts before it makes its own tray icon. If the extension has connected by then, it makes none; if the extension connects later, it hides the icon. It makes or shows the icon when the connection ends.
 
 On macOS:
 
@@ -216,7 +299,7 @@ The measured details are in [`docs/designs/clio-implementation-notes.md`](docs/d
 
 - Database: `~/.local/share/clio/history.db`
 - Images: `~/.local/share/clio/blobs/<hash>.png`
-- Thumbnails: `~/.local/share/clio/thumbs/<hash>.png` (shown in the menu on macOS only)
+- Thumbnails: `~/.local/share/clio/thumbs/<hash>.png` (shown in the menu on macOS, and on GNOME 50 with the clio Shell extension)
 - Socket: `$XDG_RUNTIME_DIR/clio/sock`, or `~/.local/state/clio/run/sock` on macOS, which ignores `XDG_*` variables
 - Login item on macOS: `~/Library/LaunchAgents/io.github.a7chax.clio.plist`
 - Log: `~/.local/state/clio/clio.log`
@@ -238,23 +321,36 @@ cp -a ~/.local/share/clio/blobs /tmp/clio-blobs
 
 ## Limitations
 
-- No popup window. The GNOME menu has no search, shortcut to open it, or keys to delete and pin; on GNOME Wayland these need a Shell extension.
+- No popup window, and no shortcut that opens the menu on Linux.
+- On GNOME, search, picture rows, and the keys to delete and pin need the clio Shell extension on GNOME 50. The Flatpak, other GNOME versions, and setups without the extension keep the plain list.
+- The clio Shell extension lists GNOME Shell 50 only and needs a log-out and log-in after it is installed. On another GNOME version it does not load, and the plain tray menu is used.
 - Search ignores case for the letters A to Z only, and does not find images. macOS does not pass Command shortcuts such as Cmd+A and Cmd+V to a search box in a menu.
-- Image previews appear on macOS only.
+- Image previews appear on macOS, and on GNOME 50 with the clio Shell extension.
 - Copying an image file in Finder stores the file's name, not the picture.
 - No auto-paste. Selecting an item only puts it on the clipboard.
 - One format is stored and replayed per item. Rich text is saved as plain text, and a copy that has only HTML is not recorded.
 - On Linux, capture depends on the XWayland clipboard bridge.
 - Capture polls every 350 ms, so an item replaced sooner than that can be missed.
-- On GNOME, tray behavior depends on the AppIndicator extension and GNOME's StatusNotifier support.
+- On GNOME, the plain tray menu depends on the AppIndicator extension and GNOME's StatusNotifier support. Without it, clio has an icon only while the clio Shell extension is on and loaded.
 
 ## Development
 
 ```sh
 cargo test
 cargo clippy --all-targets
+gnome-extension/tests/run.sh          # Linux, the extension's socket code
+gnome-extension/tests/shell-smoke.sh  # Linux, the extension's menu in a test Shell
+packaging/tests/install-test.sh       # Linux, the installer, the uninstaller and the package script
 ./packaging/build-deb.sh          # Linux
 ./packaging/macos/build-app.sh   # macOS, writes dist/Clio.app
 ```
 
-The tray-only build was verified on GNOME Shell 50.1 with Wayland and XWayland. The storage and configuration tests pass without a desktop session. The macOS clipboard tests need a logged-in Mac session and use private pasteboards, so they do not touch your clipboard.
+The two scripts in `gnome-extension/tests/` test the clio Shell extension. Both build clio first, and neither uses your history, your settings or your clipboard.
+
+- `run.sh` starts a throwaway clio with its own directories, its own D-Bus session and no display, and runs the extension's socket code (`client.js`) against it under `gjs`, without GNOME Shell. It checks the requests and their errors, that a late answer to an older request is dropped, that the extension finds a clio that starts, stops and starts again, and that clio makes or hides its tray icon to match. It needs `gjs` and `dbus-run-session`.
+- `shell-smoke.sh` loads the extension in a throwaway headless GNOME Shell and operates its menu there with a virtual keyboard and pointer. It checks the focus on opening, the rows and pictures, search, the arrow and caret keys, the keys to delete and pin, a pointer resting on the list, the Enter key of the number pad, Russian, Dvorak and dead-key keyboard layouts, the Compose key, the rows below the history, turning the extension off and on, the lock screen, and clio stopping and starting. A run takes about 65 seconds. It needs `gnome-shell`, `gjs`, `dbus-run-session`, `dbus-daemon`, `gdbus` and `prlimit`, and exits with 2 before it starts anything if one is missing. With `--keep` it leaves its temp directory, with screenshots of the menu and the logs, and prints the path.
+- `install-test.sh` runs `install.sh`, `uninstall.sh` and `packaging/build-deb.sh` in a temp directory, with a temp `HOME`, an empty environment, and stub commands in place of `cargo`, `systemctl`, `gnome-shell`, `gnome-extensions` and `gsettings`. It checks what is installed and removed, each `extension:` line of the summary, that an extension that was turned off stays off, the read-back of GNOME Shell's list, a copy that fails, and when a running clio is restarted or left alone. It takes about 20 seconds; `--keep` keeps the temp directory. It does not run a real GNOME Shell or a real systemd.
+
+The Shell of the smoke test is fully separated from the session it is started from. It gets a clean environment with `HOME` and every `XDG_*` directory in one temp directory, its own D-Bus session bus, a second private bus in place of the system bus, settings in a file in the temp directory instead of dconf, and no Xwayland. The extension is installed there as a system extension, as the `.deb` installs it, with installing of extensions turned off, so that this Shell does not ask extensions.gnome.org about updates. Start a test Shell only through this script: with the real system bus, a second GNOME Shell registers itself as the session of the person logged in.
+
+The tray-only build was verified on GNOME Shell 50.1 with Wayland and XWayland. The clio Shell extension's menu was exercised by `shell-smoke.sh` on GNOME Shell 50.1, in that headless Shell only. It has not yet been checked in a logged-in session by the owner. Copying an item from the extension's menu to the clipboard has not been seen at all: the clio of the smoke test has no display, so it has no clipboard and refuses every copy. The storage and configuration tests pass without a desktop session. The macOS clipboard tests need a logged-in Mac session and use private pasteboards, so they do not touch your clipboard.

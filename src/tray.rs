@@ -1,5 +1,7 @@
 use crate::daemon::AppState;
 use clio_core::store::{Item, Kind};
+#[cfg(not(target_os = "macos"))]
+use std::cell::Cell;
 use std::cell::RefCell;
 use std::sync::Arc;
 #[cfg(target_os = "macos")]
@@ -17,7 +19,7 @@ pub enum MainCmd {
 /// the state instead.
 const SHOW_CHECKS: bool = !cfg!(target_os = "macos");
 
-const MENU_ITEMS: usize = 10;
+pub(crate) const MENU_ITEMS: usize = 10;
 /// Starts the menu id of each history item.
 const ITEM: &str = "item:";
 /// The row shown when there is no history, or nothing matches the search.
@@ -91,6 +93,91 @@ pub fn rebuild(state: &Arc<AppState>) {
             }
         }
     });
+}
+
+#[cfg(not(target_os = "macos"))]
+thread_local! {
+    /// What the icon was last told, so that a refresh does not tell it again.
+    static VISIBLE: Cell<bool> = const { Cell::new(true) };
+}
+
+/// Shows or hides the icon. To the panel a hidden icon is a "Passive" one, which it does not draw.
+/// Call it on the thread that started the tray.
+#[cfg(not(target_os = "macos"))]
+pub fn set_visible(visible: bool) {
+    TRAY.with(|slot| {
+        let Some(handles) = &*slot.borrow() else {
+            return;
+        };
+        if VISIBLE.replace(visible) == visible {
+            return;
+        }
+        if let Err(err) = handles.icon.set_visible(visible) {
+            log::warn!("tray icon visibility failed: {err}");
+        }
+    });
+}
+
+/// How far the Linux icon has come. It is not made when clio starts: a Shell extension that
+/// already runs then attaches first, and an icon made before that would show for a moment next
+/// to the extension's.
+#[cfg(not(target_os = "macos"))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum IconState {
+    NotStarted,
+    Started,
+    /// It could not be made, for example without a session bus.
+    Unavailable,
+}
+
+#[cfg(not(target_os = "macos"))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum IconStep {
+    Nothing,
+    Start,
+    /// Build the menu again, and show the icon if it was hidden.
+    Show,
+    Hide,
+}
+
+/// What a refresh does to the icon. `attached` says whether a Shell extension shows the menu,
+/// and `grace_over` whether the time that one has to attach after clio started is over.
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn icon_step(attached: bool, grace_over: bool, icon: IconState) -> IconStep {
+    match (icon, attached) {
+        (IconState::Started, true) => IconStep::Hide,
+        (IconState::Started, false) => IconStep::Show,
+        (IconState::NotStarted, false) if grace_over => IconStep::Start,
+        // Nothing is made only to be hidden, and a failure is not repeated at every refresh.
+        (IconState::NotStarted | IconState::Unavailable, _) => IconStep::Nothing,
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+thread_local! {
+    static ICON: Cell<IconState> = const { Cell::new(IconState::NotStarted) };
+}
+
+/// Makes, shows or hides the icon, so that clio has one icon: its own, unless a Shell extension
+/// shows one. Call it on the thread that would have started the tray.
+#[cfg(not(target_os = "macos"))]
+pub fn sync_icon(state: &Arc<AppState>, attached: bool, grace_over: bool) {
+    match icon_step(attached, grace_over, ICON.get()) {
+        IconStep::Nothing => {}
+        IconStep::Start => match start(state) {
+            Ok(()) => ICON.set(IconState::Started),
+            Err(err) => {
+                log::warn!("tray unavailable: {err}");
+                ICON.set(IconState::Unavailable);
+            }
+        },
+        // Nobody saw the menu of a hidden icon, so it was not kept up to date.
+        IconStep::Show => {
+            rebuild(state);
+            set_visible(true);
+        }
+        IconStep::Hide => set_visible(false),
+    }
 }
 
 /// Safe to call from any thread; asks the main thread to rebuild the menu.
@@ -305,6 +392,16 @@ fn history_items(rows: &[Item]) -> Vec<MenuItem> {
         .collect()
 }
 
+/// The text of a history row as the Shell extension shows it: the label of `history_items`
+/// without the pin mark, the indent, or the doubled "&".
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn row_label(item: &Item) -> String {
+    match item.kind {
+        Kind::Text => sanitize(item.text.as_deref().unwrap_or("(empty text)"), 66),
+        Kind::Image => format!("Image  ·  {}", human_bytes(item.bytes as u64)),
+    }
+}
+
 /// Shows the items that match `query` in the open menu.
 #[cfg(target_os = "macos")]
 pub fn search(state: &Arc<AppState>, query: &str) {
@@ -476,4 +573,85 @@ fn icon_rgba() -> Vec<u8> {
         }
     }
     rgba
+}
+
+#[cfg(all(test, not(target_os = "macos")))]
+mod tests {
+    use super::*;
+
+    fn item(kind: Kind, text: Option<&str>, pinned: bool) -> Item {
+        Item {
+            id: 1,
+            hash: "hash".into(),
+            kind,
+            mime: "text/plain".into(),
+            text: text.map(str::to_string),
+            blob_path: None,
+            thumb_path: None,
+            bytes: 2870,
+            created_at: 1,
+            last_seen: 1,
+            pinned,
+        }
+    }
+
+    /// The Shell extension draws the pin mark itself and shows "&" as it is. Everything else in a
+    /// row must read the same in both menus.
+    #[test]
+    fn row_label_is_the_tray_label_without_its_marks() {
+        let long = "word ".repeat(40);
+        let items = [
+            item(Kind::Text, Some("  a\n\t b & c  "), false),
+            item(Kind::Text, Some("pinned"), true),
+            item(Kind::Text, Some(&long), false),
+            item(Kind::Text, Some(" \n "), false),
+            item(Kind::Text, None, false),
+            item(Kind::Image, None, false),
+            item(Kind::Image, None, true),
+        ];
+        let tray = history_items(&items);
+        for (item, tray) in items.iter().zip(&tray) {
+            let mark = if item.pinned { "★  " } else { "   " };
+            let label = row_label(item);
+            assert_eq!(tray.text(), format!("{mark}{}", label.replace('&', "&&")));
+        }
+        assert_eq!(row_label(&items[0]), "a b & c");
+        assert_eq!(row_label(&items[2]).chars().count(), 67);
+        assert_eq!(row_label(&items[3]), "(empty text)");
+        assert_eq!(row_label(&items[5]), "Image  ·  2.8 KiB");
+    }
+
+    #[test]
+    fn no_icon_is_made_while_an_extension_may_still_attach() {
+        use {IconState::*, IconStep::*};
+        // clio has just started. A Shell extension that already runs attaches within moments.
+        assert_eq!(icon_step(false, false, NotStarted), Nothing);
+        // It did, so there is nothing to hide, and nothing is made to be hidden: not on the
+        // refresh that its attaching asks for, not when the grace period ends, not later.
+        assert_eq!(icon_step(true, false, NotStarted), Nothing);
+        assert_eq!(icon_step(true, true, NotStarted), Nothing);
+    }
+
+    #[test]
+    fn the_icon_is_made_when_nobody_is_attached_after_the_grace_period() {
+        use {IconState::*, IconStep::*};
+        // No extension came, or the last one left.
+        assert_eq!(icon_step(false, true, NotStarted), Start);
+        // An icon that exists follows the attachments, with its menu built again when it returns.
+        assert_eq!(icon_step(true, true, Started), Hide);
+        assert_eq!(icon_step(false, true, Started), Show);
+        // Nothing starts the icon in the grace period, but one that is there is never left hidden.
+        assert_eq!(icon_step(true, false, Started), Hide);
+        assert_eq!(icon_step(false, false, Started), Show);
+    }
+
+    #[test]
+    fn an_icon_that_could_not_be_made_is_not_tried_again() {
+        use {IconState::*, IconStep::*};
+        for attached in [false, true] {
+            for grace_over in [false, true] {
+                assert_eq!(icon_step(attached, grace_over, Unavailable), Nothing);
+            }
+        }
+    }
 }

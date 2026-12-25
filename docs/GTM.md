@@ -8,29 +8,30 @@ clio keeps the last ten things you copied in the GNOME tray or the Mac menu bar;
 
 clio is the smallest useful clipboard history for GNOME. It does one job: recover something you copied recently without opening a window.
 
-It is not CopyQ, GPaste, or Pano. Those offer search, many entries, scripting, or a full UI. clio deliberately offers ten items in the native tray menu, plus a search box and a shortcut on macOS, and nothing else. Lead with that difference instead of competing on features it does not have.
+It is not CopyQ, GPaste, or Pano. Those offer many entries, scripting, or a full UI. clio deliberately offers ten items in the tray menu. On macOS the menu also has a search box, picture rows and a shortcut that opens it. On GNOME 50 with the clio Shell extension it has the search box and picture rows, and no shortcut; the Flatpak and other setups keep the plain list. That is all. Lead with that difference instead of competing on features it does not have.
 
 ## Audiences
 
 | Audience | What they care about | Message |
 | --- | --- | --- |
-| GNOME/Ubuntu users | Fast access, native tray, no extra window | Ten recent items in the tray; one click to reuse |
+| GNOME/Ubuntu users | Fast access, native tray, no extra window | Ten recent items in the tray; one click to reuse; with the clio Shell extension on GNOME 50, search and picture rows in the same menu |
 | Privacy-focused users | Local data, no account, no sync | SQLite on your disk; no network, no telemetry |
 | Mac users who build from source | A small menu bar tool with a shortcut and search | Ten recent items, pictures included; ⇧⌘V opens the menu; about 5 MB binary, about 9 MB of memory after starting and 16 MB once the menu has been opened |
 | Rust developers | Implementation choices | XWayland polling because GNOME exposes no data-control; `ksni` tray without GTK |
-| Minimalists | Small footprint, few dependencies | On Linux: ~9 MB binary, ~9 MB idle memory; no webview |
+| Minimalists | Small footprint, few dependencies | On Linux: ~9 MB binary, ~9 MB idle memory, measured before the Shell extension, which runs inside GNOME Shell and is not part of that figure; no webview |
 
 ## Launch assets required first
 
-1. A real screenshot of the open tray menu. Present for macOS: `assets/macos-menu.png`, drawn by the running menu with sample items. Missing for GNOME, so do not launch in GNOME communities yet. Ideally also a 10–15 second GIF: copy text, open tray, click item, paste.
-2. A README that opens with the product problem, not the stack. Already present.
-3. A working install path for the audience you address: `.deb` and a sideloadable Flatpak bundle now. Flathub is blocked while the app is tray-only.
-4. A tagged release with the `.deb` attached. Present: `v0.1.2`, for Linux only. The macOS version is not in a release yet.
-5. An honest limitations section: no search or image previews in the Linux menu, XWayland dependency on Linux, ten items, plaintext.
+1. A real screenshot of the open tray menu. Present for macOS: `assets/macos-menu.png`, drawn by the running menu with sample items. Missing for GNOME, so do not launch in GNOME communities yet. The GNOME screenshot must show the menu that the post promotes: the plain tray menu for a post about the plain menu, the clio Shell extension's menu for a post that mentions search, picture rows or the keys. It must be taken in a logged-in session. The pictures that `gnome-extension/tests/shell-smoke.sh` writes come from a headless test Shell and do not count. Ideally also a 10–15 second GIF: copy text, open tray, click item, paste.
+2. The owner's login check of the clio Shell extension, passed. So far the extension's menu has only run in a headless test Shell, and a copy from it to the clipboard has never been seen. Do not promote that menu until the owner has installed it, logged out and in, gone through the checklist, and copied an item from the menu.
+3. A README that opens with the product problem, not the stack. Already present.
+4. A working install path for the audience you address: `.deb` and a sideloadable Flatpak bundle now. Flathub is blocked while the app is tray-only. The `.deb` of `v0.1.2` does not contain the clio Shell extension, so a post that mentions the extension needs a later release, or must send readers to `install.sh`.
+5. A tagged release with the `.deb` attached. Present: `v0.1.2`, for Linux only. It was built before the clio Shell extension existed and does not contain it. The extension is in packages built from the current tree and will be in the releases after `v0.1.2`. The macOS version is not in a release yet.
+6. An honest limitations section: search and picture rows on GNOME only with the clio Shell extension on GNOME 50 and not in the Flatpak, no shortcut on Linux, XWayland dependency on Linux, ten items, plaintext.
 
 ## Channels and order
 
-1. **GitHub release** — publish the release notes and asset. Done for `v0.1.2`.
+1. **GitHub release** — publish the release notes and asset. Done for `v0.1.2`, which has the plain tray menu only.
 2. **Flatpak bundle** — distribute the sideload bundle. Flathub rejects tray-only applications, so it is not available until clio has a real window and development history.
 3. **r/gnome** — closest audience. Read the subreddit rules; use a project/showcase post with the GIF.
 4. **r/linux** — larger, stricter about self-promotion. Post as a project, not an ad.
@@ -74,7 +75,12 @@ Not posted. The author posts it under their own account, and adapts it to each c
 ## What not to say
 
 - Do not call it a Wayland clipboard manager without the XWayland caveat.
-- Do not imply search, image previews or a shortcut on Linux, image search, encryption, sync, or auto-paste.
+- Do not mention search, picture rows or the delete and pin keys on GNOME without “with the clio Shell extension on GNOME 50”. Do not imply that the Flatpak has them.
+- Do not say or imply that the `v0.1.2` download has the clio Shell extension. It is in `install.sh` and in packages built from the current tree.
+- Do not promote the extension's menu before the owner's login check has passed, including a copy from the menu.
+- Do not say that the plain tray menu is always there when the extension is off. The AppIndicator extension draws it; on a GNOME without that, there is then no clio icon.
+- Do not imply a shortcut on Linux, image search, a window, encryption, sync, or auto-paste.
+- Do not give a Linux memory figure without saying that the extension runs inside GNOME Shell, so its memory is not part of clio's figure.
 - Do not promise a Mac download. macOS users build it with `install.sh`; there is no notarized app.
 - Do not compare it to Pelican without listing what Pelican has that clio does not.
 - Do not post the same copy in five subreddits in one hour.
@@ -84,6 +90,6 @@ Not posted. The author posts it under their own account, and adapts it to each c
 
 Use this when asking an agent to draft announcements, replies, or launch copy:
 
-> You are the go-to-market assistant for clio, an MIT-licensed Rust clipboard history for the GNOME tray and the macOS menu bar. The product shows the ten most recent text and image items in a native menu, with image previews, text search and a shortcut that opens the menu on macOS only; clicking an item copies it back. It has no window, auto-paste, encryption, cloud, or telemetry. On Linux, capture uses `arboard` through XWayland with a 350 ms poll because GNOME 50.1 exposes no data-control protocol. Distribution is a Debian package, a no-sudo installer, and a sideloadable Flatpak bundle; on macOS, a source build that is not notarized.
+> You are the go-to-market assistant for clio, an MIT-licensed Rust clipboard history for the GNOME tray and the macOS menu bar. The product shows the ten most recent text and image items in a tray menu; clicking an item copies it back. On macOS the menu has image previews, text search and a shortcut that opens it. On GNOME 50 with the clio Shell extension turned on, the menu has the search box, picture rows, and Alt+BackSpace and Alt+P to delete and pin; the Flatpak, other GNOME versions and setups without the extension keep the plain list. Linux has no shortcut. The extension runs inside GNOME Shell, so its memory is not part of clio's figure. It has no window, auto-paste, encryption, cloud, or telemetry. On Linux, capture uses `arboard` through XWayland with a 350 ms poll because GNOME 50.1 exposes no data-control protocol. Distribution is a Debian package, a no-sudo installer, and a sideloadable Flatpak bundle. The installer installs the extension, and so does a package built from the current tree; the `v0.1.2` release package does not contain it, and the Flatpak cannot install it. The plain tray menu is drawn by the AppIndicator extension, so without that there is no clio icon while the clio extension is off. On macOS, a source build that is not notarized.
 >
-> Write plain, specific copy with no promotional adjectives and no invented benchmarks. State limitations when they affect the claim. Do not describe the app as Wayland-native, encrypted, searchable on Linux, or a Pelican replacement. Follow community self-promotion rules and disclose authorship. Before drafting a launch post, confirm a real tray-menu screenshot or GIF exists. Prefer a short demo, one install command, and one honest limitation over a feature list.
+> Write plain, specific copy with no promotional adjectives and no invented benchmarks. State limitations when they affect the claim. Do not describe the app as Wayland-native, encrypted, searchable on GNOME without naming the clio Shell extension and GNOME 50, or a Pelican replacement. Follow community self-promotion rules and disclose authorship. Before drafting a launch post, confirm a real screenshot or GIF exists of the menu the post promotes, taken in a logged-in session and not by the headless smoke test. Do not promote the extension's menu until the owner confirms that the login check has passed, including a copy from the menu. Prefer a short demo, one install command, and one honest limitation over a feature list.

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A clipboard with three lines of text: the shape of clio's tray icon, which icon_rgba() in
+     src/tray.rs draws. GNOME Shell recolours a "-symbolic" icon to match the top bar. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <path fill="#222222" fill-rule="evenodd" d="M5.5 1h5v1h2a1 1 0 0 1 1 1v10.5a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1h2z M4.5 5v1h7V5z M4.5 7.5v1h7v-1z M4.5 10v1h7v-1z"/>
+</svg>

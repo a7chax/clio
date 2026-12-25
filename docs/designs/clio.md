@@ -2,6 +2,8 @@
 
 > **Implementation update (2026-12-12).** The owner replaced the popup design with a Pelican-style native tray menu after review. The implemented build has no Slint window and no shortcut: the AppIndicator menu itself lists the ten most recent items. GNOME 50.1 was measured to expose no data-control protocol, so capture uses `arboard` through XWayland with polling. See `clio-implementation-notes.md` and the repository README. Decisions in this brief that conflict with that update (popup focus, Slint, shortcut, data-control) are superseded.
 
+> **Update (2026-12-25).** The owner reversed the "GNOME Shell extension indicator: Rejected" row of the alternatives table. On GNOME Shell 50 a clio Shell extension now draws the tray menu, with a search box, picture rows, and keys to delete and pin. The resident process still does all capture and storage, and there is still no popup window and no global shortcut. The design is in [`../superpowers/specs/2026-12-25-gnome-shell-extension-design.md`](../superpowers/specs/2026-12-25-gnome-shell-extension-design.md). The rest of this brief is left as written.
+
 * **Author:** nevermind
 * **Date:** 2026-12-12
 * **Mode:** BRAINSTORM

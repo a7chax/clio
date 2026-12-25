@@ -5,6 +5,8 @@ mod autostart;
 mod capture;
 mod cli;
 mod daemon;
+#[cfg(not(target_os = "macos"))]
+mod extension;
 mod ipc;
 #[cfg(target_os = "macos")]
 mod macos;
